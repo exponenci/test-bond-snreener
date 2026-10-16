@@ -1,0 +1,70 @@
+# RFC 0002: Architecture and Data
+
+- Status: Accepted
+- Date: 2026-10-16
+
+## Decision
+
+Begin as a Go modular monolith backed by PostgreSQL. Use asynchronous jobs inside the same deployable application for collection and analysis. Split services only when ownership, reliability, or measured workload requires it. Define external and durable internal contracts with Protocol Buffers.
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| Connectors | T-Investments, exchange/reference data, CBR curves/rates, ratings, issuer disclosures, and news |
+| Raw store | Immutable responses with provider, request, retrieval time, checksum, and schema version |
+| Canonical store | Point-in-time instruments, cash flows, prices, accounts, operations, issuers, and evidence |
+| Analytics | Ledger, pricing, yield, duration, spread, scenarios, risk, and attribution |
+| Policy | Eligibility, freshness, concentration, liquidity, risk budget, and approval gates |
+| Research | Issuer evidence extraction, scorecards, contradiction detection, and AI memos |
+| Decisions | Candidate ranking, portfolio proposals, recommendation history, and outcomes |
+| Delivery | CLI/API first; dashboard and notifications later |
+
+## Canonical records
+
+Every temporal record has `observed_at`, `effective_from`, optional `effective_to`, `retrieved_at`, source, and quality state. Bitemporal storage is required where later corrections could otherwise leak into a backtest.
+
+Core entities are account, instrument, bond terms, cash-flow event, quote/order-book snapshot, trading calendar, operation, tax lot, position snapshot, pending order, legal issuer, risk group, guarantor, rating event, financial statement, disclosure, evidence item, analytics snapshot, policy result, recommendation, approval, proposed order, execution, and outcome attribution.
+
+Identifiers are provider-independent internally. Store FIGI, instrument UID, ISIN, registration number, ticker/class code, and issuer identifiers as mappings with validity ranges. Never join solely by display name. Human-reviewed mappings resolve issuer groups and guarantors; all mapping changes are audited.
+
+Prices record clean/dirty convention, accrued coupon, side (`bid`, `ask`, `last`, `close`), quantity/depth, currency, lot size, timestamp, and source. A valuation and a tradable decision may use different price policies; both must be declared.
+
+## Portfolio ledger and reconciliation
+
+Operations are the accounting source of truth. Position snapshots from the broker are reconciliation evidence. Rebuild quantity, invested cash, received coupons, amortization, fees, and realized P&L from operations, then compare with broker positions and cash.
+
+A snapshot is decision-ready only when:
+
+- all configured accounts completed for the same logical cycle;
+- positions and cash reconcile within declared tolerances;
+- pending orders and blocked quantities are included;
+- instrument terms cover every held or candidate bond;
+- timestamps satisfy the configured freshness policy.
+
+Differences create a visible incident and block affected recommendations. Corrections append records; they do not rewrite raw history.
+
+## Provider spike: Phase 0
+
+Before schema implementation, verify against current official provider documentation and a sandbox or read-only account:
+
+1. account, portfolio, position, operation, pending-order, instrument, coupon, offer, amortization, quote, order-book, trading-status, and qualification coverage;
+2. pagination, rate limits, history limits, identifiers, units, clean/dirty prices, and timestamp semantics;
+3. which data requires another licensed source, especially full MOEX universe history, issuer financials, ratings, corporate actions, and reliable historical order books;
+4. terms for storing, deriving, and redistributing data in a multi-user product.
+
+Record the result as an RFC amendment. Connector capability gaps must not be papered over with scraping or inferred values.
+
+## Reliability and security
+
+Collectors are idempotent and resumable. Provider requests use bounded retries with jitter, rate limiting, checkpoints, and dead-letter records. Analytics consume completed immutable snapshots, never partially updated tables.
+
+Broker tokens use least privilege and a secret manager. Encrypt sensitive data in transit and at rest, redact logs, rotate credentials, and audit secret access. Separate user/account data by tenant before public sharing. Backups need tested restoration, explicit retention, and deletion workflows.
+
+## Acceptance criteria
+
+- Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.
+- Golden-account fixtures reconcile quantity and cash and expose deliberate mismatches.
+- A point-in-time query cannot see later publications or corrections.
+- Provider outages preserve the last known state while marking it stale and blocking unsafe decisions.
+- Every field used in a recommendation traces to a source record or a versioned deterministic derivation.

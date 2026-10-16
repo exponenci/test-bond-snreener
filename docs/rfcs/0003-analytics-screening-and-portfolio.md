@@ -1,0 +1,64 @@
+# RFC 0003: Analytics, Screening, and Portfolio Construction
+
+- Status: Accepted
+- Date: 2026-10-16
+
+## Calculation contract
+
+Generate contractual cash flows from bond terms, calendars, coupon formulas, amortization, calls, puts, and defaults. Fixed-rate RUB bonds come first. Support floaters, indexed bonds, FX-linked settlement, taxes, and complex options only after each convention has independent fixtures.
+
+Calculate dirty price, accrued interest, YTM, yield to each material offer, yield to worst, Macaulay/modified duration, convexity, and cash-flow schedule. Root finding must have explicit bounds and failure states. For callable/puttable or uncertain cash flows, do not present a single YTM as certain.
+
+Historical total P&L equals current liquidation value plus received cash flows minus invested cash flows, fees, and modeled taxes. Decision return uses the current executable liquidation or acquisition price and future scenarios; it does not anchor on average purchase price.
+
+## Curve and relative value
+
+Build a timestamped OFZ benchmark curve from eligible, sufficiently liquid issues using a documented interpolation method. Record exclusions and fit quality. Initial corporate relative value may use duration-interpolated OFZ yield:
+
+\[
+GSpread_i=YTM_i-Y_{OFZ}(D_i)
+\]
+
+This is labeled a benchmark spread. Add zero-coupon and Z-spread analytics later. Compare each issue with its own curve history, same issuer, rating-duration cohort, sector, and investable portfolio alternatives. Winsorization or exclusions must never hide distressed observations.
+
+## Screening pipeline
+
+The pipeline is deliberately ordered:
+
+1. Establish the point-in-time tradable universe and investor eligibility.
+2. Reject missing terms, trading restrictions, stale data, and unpriceable cash flows.
+3. Estimate executable buy/sell prices and liquidation capacity for the proposed size.
+4. Apply hard portfolio, issuer-group, currency, duration, rating, maturity, and liquidity limits.
+5. Compute net scenario returns and credit/rate/FX/liquidity risk.
+6. Rank the survivors and compare replacement trades after both legs' costs and taxes.
+7. Optimize position sizes, then rerun every hard constraint on the rounded-lot proposal.
+
+Liquidity considers bid-ask spread, depth, turnover, zero-trade days, price staleness, and days to liquidate under a participation cap. Last price alone is not executable evidence.
+
+## Credit and scenario model
+
+Issuer risk combines dated agency ratings with financial and market signals. Initial deterministic features include leverage, interest coverage, operating cash flow, short-term debt/refinancing need, cash, maturity wall, guarantees, covenant events, auditor qualifications, payment events, spread movement, cross-issue movement, and disclosure freshness. Definitions vary by sector and accounting standard, so raw ratios retain period and source.
+
+At minimum, evaluate:
+
+- parallel and nonparallel rate shocks;
+- spread widening by rating/sector plus issuer-specific distress;
+- default with configurable recovery and payment timing;
+- RUB appreciation/depreciation for FX exposure;
+- liquidity haircut and inability to exit immediately;
+- combined stress and issuer-group correlation.
+
+Probabilities are calibrated estimates and are shown as such. When calibration is weak, use stress weights and optimize for robustness rather than false precision.
+
+## Portfolio proposal
+
+The optimizer consumes current holdings, eligible candidates, scenario returns, transaction costs, taxes where reliable, lots, cash, pending orders, and limits. It emits the current portfolio, proposed portfolio, trades, objective improvement, constraint slack, scenario distribution, turnover, and reasons no trade may be preferable.
+
+Concentration is aggregated by legal issuer, economic group, guarantor, sector, and common risk factor. Exposure includes principal at risk and scenario-sensitive market value; the chosen definition is displayed. Position limits may only become stricter when data confidence declines.
+
+## Validation
+
+- Golden fixtures cover premium/discount bonds, accrued interest around ex-coupon dates, amortization, offers, holidays, settlement, default, and missing data.
+- Yield and duration are compared with an independent implementation and investigated outside declared tolerance.
+- Invariants include cash-flow conservation, monotonic price/yield behavior for plain bonds, and portfolio totals matching positions.
+- Replacement proposals beat hold/cash/OFZ alternatives after costs under the stated objective and obey limits after lot rounding.
