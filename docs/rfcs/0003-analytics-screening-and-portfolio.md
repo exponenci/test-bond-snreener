@@ -9,7 +9,7 @@ Generate contractual cash flows from bond terms, calendars, coupon formulas, amo
 
 Calculate dirty price, accrued interest, YTM, yield to each material offer, yield to worst, Macaulay/modified duration, convexity, and cash-flow schedule. Root finding must have explicit bounds and failure states. For callable/puttable or uncertain cash flows, do not present a single YTM as certain.
 
-Historical total P&L equals current liquidation value plus received cash flows minus invested cash flows, fees, and modeled taxes. Decision return uses the current executable liquidation or acquisition price and future scenarios; it does not anchor on average purchase price.
+Historical total P&L equals current liquidation value plus received cash flows minus invested cash flows, fees, and modeled taxes. Report money-weighted XIRR for investor experience and time-weighted return for strategy comparison, with external-flow classification and undefined/error states made explicit. Decision return uses the current executable liquidation or acquisition price and future scenarios; it does not anchor on average purchase price.
 
 ## Curve and relative value
 
@@ -34,6 +34,8 @@ The pipeline is deliberately ordered:
 7. Optimize position sizes, then rerun every hard constraint on the rounded-lot proposal.
 
 Liquidity considers bid-ask spread, depth, turnover, zero-trade days, price staleness, and days to liquidate under a participation cap. Last price alone is not executable evidence.
+
+Portfolio rate risk includes DV01 in RUB and maturity/duration buckets in addition to duration. Market alerts such as spread widening, cross-issue falling-price breadth, and price/volume anomalies are configurable observations with lookback, threshold, data coverage, and false-positive context. A disclosure-confirmed payment or covenant event may block new purchases and trigger urgent review, but no alert directly emits or executes an unconditional trade.
 
 ## Credit and scenario model
 

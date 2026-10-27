@@ -1,0 +1,446 @@
+yaml
+Copy
+executive_summary: |
+  This Bond Intelligence System (BIS) specification defines a comprehensive developer-oriented blueprint for a Russian bond portfolio analytics and screener application. It covers MVP scope, P0/P1 features, phased implementation plan, data models, APIs/CLI, database schemas, test fixtures, and operational constraints. The BIS ingests broker (T-Investments) and exchange (MOEX) data, prices fixed and floating bonds (YTM/YTP/YTW, durations, convexity), computes total and risk-adjusted returns (XIRR/TWR/attribution), and monitors credit events (ratings, covenants, defaults). It issues explainable buy/hold/reduce/sell recommendations and alerts based on market signals (spread spikes, volume anomalies, credit triggers) with point-in-time accuracy. The system avoids opaque forecasts, respects investment constraints, and uses decimal arithmetic. Outcomes focus on maximizing risk-adjusted return over simplistic coupon targets.
+
+mvp_scope:
+  features_P0:
+    - Portfolio accounting: NAV, positions, cash flows, realized/unrealized P&L
+    - Bond pricing: cashflow scheduler, dirty/clean price, YTM/YTP solver
+    - Performance: XIRR, TWR calculation
+    - Risk exposure: currency mix, ratings, issuer groups
+    - Alerts: basic credit watch (spread widening, covenant breach)
+    - CLI commands: portfolio summary, bond analysis
+    - Data sources: T-Investments read-only, MOEX yields
+    - Database: instrument/issuer tables, portfolio ledger
+  features_P1:
+    - Full screener: filter by rating, duration, coupon, etc.
+    - Relative-value comparison vs alternatives (G-spreads, similar bonds)
+    - Stress scenarios: rate shocks, spread shocks, FX moves
+    - Credit monitoring: ingest issuer financials, rating changes, news
+    - Recommendation engine: BUY/HOLD/SELL logic with rationale
+    - Backtesting framework: point-in-time data replay, slippage
+    - Reports: risk summary, maturity ladder, concentration
+
+implementation_plan:
+  - phase: 1
+    name: Foundation
+    deliverables:
+      - Core data models and protobuf contracts (Instrument, Issuer, BondCashFlow, Position, Transaction, PortfolioSnapshot, YieldCalc, Recommendation)
+      - PostgreSQL schema migrations for these entities
+      - Data provider interfaces (T-Investments, MOEX, CBR, RSS/news)
+      - CLI scaffolding (e.g. `bondctl portfolio summary`)
+      - Unit test fixtures for sample bonds (fixed/floating, FX).
+    minimal_slice: Price one bond, record one position, output summary.
+  - phase: 2
+    name: Financial Analytics
+    deliverables:
+      - Cash-flow generator for fixed/floating bonds
+      - Dirty/clean price and accrued interest calculation
+      - YTM/YTP/YTW root solver (Newton/Ridders)
+      - Duration (Macaulay, modified) and convexity
+      - Hold returns: IRR (XIRR) and TWRR
+      - Total return breakdown (carry, pull-to-par, FX)
+    minimal_slice: Compute YTM and P&L for portfolio with 1-year fixed bond.
+  - phase: 3
+    name: Portfolio Risk and Monitoring
+    deliverables:
+      - Portfolio aggregation across accounts
+      - Exposure by issuer, sector, rating, currency
+      - DV01 and duration buckets
+      - Configurable risk limits (e.g. max group weight)
+      - Breach alerts (>80% issuer curve down, spread +200bp)
+      - Event triggers (e.g. covenant breach ⇒ REDUCE)
+    minimal_slice: Risk report and alert on Baltic Leasing example.
+  - phase: 4
+    name: Market Screener & Recommendations
+    deliverables:
+      - Bond discovery API: fetch MOEX bond list, normalize IDs
+      - Filtering (currency, rating, maturity, type)
+      - Yield curve builder (OFZ interpolation)
+      - Compute credit spread (bond YTM minus O/N)
+      - Comparable analysis: rank bonds by excess return
+      - CLI/REST: list alternatives to current holdings
+      - Suggest trades (buy undervalued, sell overvalued) with logic
+    minimal_slice: Screen bonds, show alternatives for one position.
+  - phase: 5
+    name: Credit & News Ingestion
+    deliverables:
+      - Schemas: issuer financials, ratings, covenants, news events
+      - Ingest logs: company releases (BaltLease site, etc.)
+      - Aggregation: combine across issuer’s bonds
+      - Credit state model: NORMAL/WATCH/DISTRESS
+      - Alerts: downgrade/writing day + triggers
+    minimal_slice: Alert on news "Baltic Leasing covenant breach".
+  - phase: 6
+    name: Backtesting & Validation
+    deliverables:
+      - Historical data store (time series, snapshots)
+      - Simulated P&L tracking including slippage
+      - Walk-forward tests (e.g. 2026 crises scenarios)
+      - Compare strategy vs buy-and-hold benchmarks
+    minimal_slice: Replay Jan-Jun 2026 and verify portfolio return.
+  - phase: 7
+    name: Forecasting & Optimization
+    deliverables:
+      - Feature engineering (momentum, liquidity, vol)
+      - Probabilistic models for 1-20d horizon (rise/fall probabilities)
+      - Utility optimization for portfolio selection
+      - Risk models for tail scenarios
+    minimal_slice: Baseline signal for mean-reversion test.
+  - phase: 8
+    name: Interface & Operations
+    deliverables:
+      - Dashboard (terminal UI or web) for portfolio status
+      - Detailed bond pages (cash flow charts)
+      - Alert inbox (credit and market warnings)
+      - Data quality monitoring (missing data reports)
+      - Logging and metrics (latency, errors)
+      - Deployment scripts (docker-compose, cron jobs)
+    minimal_slice: Interactive CLI/QA mode.
+
+domain_model:
+  Instrument:
+    fields:
+      instrument_uid: {type: string, description: Unique internal ID (e.g. GUID)}
+      isin: {type: string, description: International Securities Identification Number}
+      issuer_id: {type: string, description: Foreign key to Issuer}
+      name: {type: string, description: Bond name/series}
+      currency: {type: string, description: Issuance currency (ISO code)}
+      nominal: {type: Money, description: Face value per unit}
+      coupon_type: {type: enum, description: Fixed/Floating/Zero/Indexed}
+      coupon_rate: {type: decimal, description: Annual coupon (percent) or base margin}
+      coupon_frequency: {type: integer, description: Payments per year}
+      day_count: {type: string, description: Day-count convention (e.g. 30/360)}
+      first_coupon_date: {type: date, description: First payment date}
+      maturity_date: {type: date, description: Redemption date}
+      put_dates: {type: [date], description: Investor put option dates}
+      call_dates: {type: [date], description: Issuer call option dates}
+      amortizing: {type: bool, description: If principal is amortized}
+  Issuer:
+    fields:
+      issuer_id: {type: string, description: Unique ID}
+      name: {type: string, description: Legal name}
+      country: {type: string, description: Country code}
+      credit_group: {type: string, description: Parent or guarantor ID}
+      rating: {type: string, description: Current long-term rating (e.g. ruAA–)}
+      rating_source: {type: string, description: Rating agency}
+      sector: {type: string, description: Industry category}
+      currency_exposure: {type: [string], description: Primary currencies of revenue}
+  BondCashFlow:
+    fields:
+      instrument_uid: {type: string, description: FK to Instrument}
+      payment_number: {type: integer, description: Sequence}
+      payment_date: {type: date, description: Date of payment}
+      coupon_amount: {type: Money, description: Coupon at that date}
+      redemption_amount: {type: Money, description: Principal repaid}
+      event_type: {type: string, description: e.g. 'Coupon','Principal'}
+  MarketSnapshot:
+    fields:
+      instrument_uid: {type: string, description: FK to Instrument}
+      observed_at: {type: timestamp, description: Time of quote}
+      clean_price: {type: Money, description: Clean (ex-coupon) price}
+      accrued_interest: {type: Money, description: Accrued coupon since last pay}
+      best_bid: {type: Money, description: Current bid price}
+      best_ask: {type: Money, description: Current ask price}
+      volume: {type: decimal, description: Traded volume in base}
+      yield_to_maturity: {type: decimal, description: Calculated YTM}
+      modified_duration: {type: decimal, description: Price sensitivity per 1% yield}
+      currency_rate: {type: decimal, description: FX rate to RUB}
+  Position:
+    fields:
+      account_id: {type: string, description: Account owning this position}
+      instrument_uid: {type: string, description: FK to Instrument}
+      quantity: {type: decimal, description: Number of bonds held}
+      avg_cost: {type: Money, description: Weighted average acquisition price}
+      market_value: {type: Money, description: quantity * current price}
+      currency: {type: string, description: Settlement currency}
+  Transaction:
+    fields:
+      transaction_id: {type: string, description: Unique ID}
+      account_id: {type: string, description: Account ID}
+      instrument_uid: {type: string, description: FK to Instrument}
+      date: {type: date, description: Trade or event date}
+      type: {type: string, description: BUY/SELL/COUPON/DIVIDEND/FEE}
+      quantity: {type: decimal, description: Positive for inflow, negative outflow}
+      price: {type: Money, description: Price per bond for trades}
+      amount: {type: Money, description: Total cash (with sign)}
+      currency: {type: string, description: Trade currency}
+  PortfolioSnapshot:
+    fields:
+      snapshot_date: {type: timestamp, description: Point-in-time date}
+      total_nav: {type: Money, description: Total market value of all holdings}
+      cash_balance: {type: Money, description: Uninvested cash}
+      positions: {type: list, description: List of Positions at snapshot}
+  Recommendation:
+    fields:
+      instrument_uid: {type: string, description: FK to Instrument}
+      action: {type: enum, description: BUY/HOLD/REDUCE/SELL/NO_ACTION}
+      reason: {type: string, description: Brief rationale}
+      confidence: {type: decimal, description: Model confidence or score}
+      expected_excess_return: {type: decimal, description: Estimated vs alternative (percent)}
+      timestamp: {type: timestamp, description: When generated}
+  YieldCalculation:
+    fields:
+      instrument_uid: {type: string, description: FK to Instrument}
+      valuation_date: {type: date, description: Settlement date used}
+      yield_type: {type: enum, description: {TO_MATURITY,TO_PUT,TO_CALL,TO_WORST}}
+      yield_value: {type: decimal, description: Annualized yield (e.g. 0.15 = 15%)}
+      compounding: {type: string, description: Compounding convention (e.g. ACT/365)}
+      assumptions: {type: string, description: Assumed rates or scenarios for floaters}
+      cashflows: {type: list, description: Reference to cash-flow schedule used}
+
+calculations_and_algorithms:
+  cash_flow_schedule: |
+    For each bond, compute each payment date and cash amount (coupon, principal).
+    Floating coupons: project using known fixings or base rate + margin.
+  pricing: |
+    Price(dirty) = Σ(CF_t / (1+y)^(t)), solve for y (YTM) via numeric method.
+    Use day-count and compounding conventions.
+  accrued_interest: |
+    Pro-rata last coupon, per bond's day-count (e.g. 30/360 Russian).
+  yields:
+    - YTM: solve for yield to maturity (结mat date).
+    - YTP: yield to earliest put date (if investor option).
+    - YTC: yield to call (assume issuer will call).
+    - YTW: worst (lowest) yield across options.
+  duration_convexity: |
+    Macaulay and modified duration from weighted CF timings; convexity by second derivative.
+  total_return:
+    - XIRR: internal rate of return accounting for all cash flows.
+    - TWR: link sub-period returns to exclude external flows.
+    - Attribution: decompose ΔNAV into rate move, spread move, carry, FX, trades.
+  FX_translation: |
+    Convert each FX position and cash flow to RUB using daily FX rates.
+    Adjust NAV and returns for currency moves.
+  stress_tests: |
+    Apply shocks: parallel yield shocks (+100bp, +300bp), spread shocks (+200/+500bp),
+    RUB move (+10%, -10%), issuer default (assumed recovery pct).
+    Compute impact on NAV under each scenario.
+
+monitoring_and_alerts:
+  - name: SpreadWidening
+    description: Alert if key issuer's credit spread or YTW rises >200bp in 5d.
+    action: Mark as high-risk/watch; consider selling.
+  - name: VolumeSurge
+    description: Alert if trading volume Z-score >3 standard deviations compared to 20d average while price falls.
+    action: Check for forced selling; possibly avoid buying.
+  - name: BreadthDown
+    description: Alert if >80% of an issuer’s issues fall in price concurrently.
+    action: Credit-specific stress; reduce position.
+  - name: CovenantBreach
+    description: Alert on news or disclosure of loan covenant breach by issuer.
+    action: Consider REDUCE/SELL.
+  - name: NewBankLine
+    description: Event: Issuer secures large new credit line or waiver.
+    action: Confidence up; consider BUY on rebound.
+  - name: OfferSuccess
+    description: Issuer completes large redemption/offer without distress.
+    action: Bullish sign; consider buying (price may rally).
+  - name: TechnicalDefault
+    description: Coupon missed or default.
+    action: SELL immediately; recalibrate recovery expectation.
+
+data_connectors:
+  - name: TInvestments API
+    type: broker
+    access: read-only credentials (Portfolio, holdings, trades, quotes)
+    data: account positions, transaction history, realtime market data (via Finam bridge)
+    notes: No trade execution; token-based auth.
+  - name: MOEX API
+    type: exchange
+    access: public (no key) for yields, bond listings
+    data: OFZ yield curves, bond issue lists, historical prices.
+  - name: CBR rates
+    type: public
+    data: RUONIA, key rate, FX rates.
+  - name: RAExpert/Others
+    type: external
+    data: Bond ratings/outlooks (scraped or API).
+  - name: Company disclosures
+    type: web/RSS
+    data: Issuer financial reports, news releases (e.g. Baltic Leasing site).
+  - provenance:
+      all_data_items: { source: [above], timestamp: [publish], quality: [verified/manual/estimated] }
+
+api_endpoints:
+  - path: /api/v1/portfolio/summary
+    method: GET
+    description: Returns current NAV, positions with market values, cash, uninvested.
+    response: {
+      "total_nav": "RUB amount",
+      "positions": [{"isin": "...", "quantity": X, "market_value": Y, "currency": "USD"}...],
+      "cash": "RUB amount",
+      "as_of": "timestamp"
+    }
+  - path: /api/v1/bond/{isin}/analytics
+    method: GET
+    description: Returns cash flows, YTM, duration, risk metrics for given bond.
+    response: {
+      "isin": "...",
+      "dirty_price": "...",
+      "clean_price": "...",
+      "ytm": "xxx",
+      "cashflows": [...],
+      "durations": {...}
+    }
+  - path: /api/v1/screener
+    method: GET
+    description: Filters bonds by query params (rating, currency, duration).
+    params: rating, min_yield, currency, maturity_before, issuer, etc.
+    response: list of bonds with key metrics.
+  - path: /api/v1/recommendation
+    method: GET
+    description: Gets system’s current recommendations for portfolio (BUY/HOLD/SELL).
+    response: [{"isin": "...", "action": "SELL", "reason": "...", "expected_return": "15%"}...]
+cli_commands:
+  - command: bondctl portfolio summary
+    description: Show NAV, aggregated P&L, currency breakdown, concentration.
+  - command: bondctl bond analyze --isin {ISIN}
+    description: Show detailed bond analytics (YTM, schedule, duration).
+  - command: bondctl screener [--rating AA,BBB --maturity 2027-2029 ...]
+    description: Show top candidate bonds by yield vs criteria.
+  - command: bondctl alerts
+    description: List current alerts (credit stress, watchlist).
+  - command: bondctl backtest --from 2026-01-01 --to 2026-12-31
+    description: Run historical simulation on the current strategy.
+examples:
+  - command: `bondctl portfolio summary`
+    output: |
+      Total NAV: 1,023,500 RUB
+      Positions: 26254 (10yr OFZ, 18k), BalticLeasing P22 (60 units), Etalon 2P04 (45 units)...
+      Cash: 10,000 RUB
+      P&L 2026 YTD: -4.5%
+      Alerts: BalticLeasing CREDIT_ALERT
+  - command: `bondctl bond analyze --isin RU000A1094G0`
+    output: |
+      Bond: RUSAL BO-001R-08 (USD)
+      Price: 95.50 (clean), YTM: 14.2%
+      Cash-flows: [2027-07-01: Coupon 7.5 USD, Redemption 100 USD]
+      Duration: 0.9, Convexity: 1.2
+migrations_and_schema:
+  tables:
+    instruments:
+      - name: instrument_uid; type: VARCHAR; pk; desc: "Primary key"
+      - name: isin; type: VARCHAR; unique
+      - name: issuer_id; type: VARCHAR; fk->issuers.issuer_id
+      - name: name; type: TEXT
+      - name: currency; type: CHAR(3)
+      - name: nominal; type: NUMERIC
+      - name: coupon_type; type: VARCHAR
+      - name: coupon_rate; type: NUMERIC
+      - name: coupon_freq; type: INT
+      - name: day_count; type: VARCHAR
+      - name: maturity_date; type: DATE
+      - name: put_dates; type: DATE[]
+      - name: call_dates; type: DATE[]
+    issuers:
+      - name: issuer_id; type: VARCHAR; pk
+      - name: name; type: TEXT
+      - name: country; type: CHAR(2)
+      - name: rating; type: VARCHAR
+      - name: rating_source; type: VARCHAR
+      - name: sector; type: VARCHAR
+    positions:
+      - name: account_id; type: VARCHAR
+      - name: instrument_uid; type: VARCHAR; fk
+      - name: quantity; type: NUMERIC
+      - name: avg_cost; type: NUMERIC
+      - name: market_value; type: NUMERIC
+      - name: currency; type: CHAR(3)
+      - primary_key: (account_id, instrument_uid)
+    transactions:
+      - name: transaction_id; type: VARCHAR; pk
+      - name: account_id; type: VARCHAR
+      - name: instrument_uid; type: VARCHAR
+      - name: date; type: DATE
+      - name: type; type: VARCHAR
+      - name: quantity; type: NUMERIC
+      - name: price; type: NUMERIC
+      - name: amount; type: NUMERIC
+      - name: currency; type: CHAR(3)
+    snapshots:
+      - name: snapshot_date; type: TIMESTAMP; pk
+      - name: total_nav; type: NUMERIC
+      - name: cash_balance; type: NUMERIC
+    cashflows:
+      - name: instrument_uid; type: VARCHAR
+      - name: payment_date; type: DATE
+      - name: coupon_amount; type: NUMERIC
+      - name: redemption_amount; type: NUMERIC
+      - name: event_type; type: VARCHAR
+      - primary_key: (instrument_uid, payment_date)
+  sql_sample: |
+    CREATE TABLE instruments (
+      instrument_uid VARCHAR PRIMARY KEY,
+      isin VARCHAR UNIQUE, issuer_id VARCHAR,
+      name TEXT, currency CHAR(3), nominal NUMERIC,
+      coupon_type VARCHAR, coupon_rate NUMERIC,
+      coupon_freq INT, day_count VARCHAR,
+      maturity_date DATE, put_dates DATE[], call_dates DATE[]
+    );
+    CREATE TABLE issuers (
+      issuer_id VARCHAR PRIMARY KEY, name TEXT, country CHAR(2),
+      rating VARCHAR, rating_source VARCHAR, sector VARCHAR
+    );
+    CREATE TABLE positions (
+      account_id VARCHAR, instrument_uid VARCHAR REFERENCES instruments,
+      quantity NUMERIC, avg_cost NUMERIC, market_value NUMERIC, currency CHAR(3),
+      PRIMARY KEY(account_id, instrument_uid)
+    );
+    -- Additional tables for transactions, snapshots, cashflows...
+tests_and_fixtures:
+  fixtures:
+    - scenario: BalticLeasingFall2026
+      data:
+        bonds:
+          - isin: RU000A105SG2; price: 76.0; coupon: 20%; maturity: 2028-09-12
+          - isin: RU000A1094G0; price: 95.5; coupon: 7.5%; maturity: 2027-07-01
+        trades:
+          - buy 60 of Baltic P22 at 90.0 on 2026-01-10
+          - coupon payments July/Sept 2026
+        events:
+          - 2026-09-17: price drop Baltic → 76 (market crash)
+          - 2026-09-28: CBR holds rate 14% (rate news)
+    - scenario: EtalonFinanceStress
+      data:
+        bonds:
+          - isin: RU000A10DE54; price: 80; coupon: 18.5%; maturity: 2029-03-26
+        trades:
+          - buy 6 of Etalon 001P-01 at 95.0
+        events:
+          - 2026-09-15: Etalon defaults on payment (simulate default)
+    - scenario: CurrencyShock
+      data:
+        positions:
+          - RUSAL BO-001R-08 2 bonds (USD)
+          - cash USD 100
+        events:
+          - 2026-10-01: USD/RUB rate falls 10%
+          - 2026-10-15: Rusal coupon payment in USD
+  acceptance_tests:
+    - test: portfolio_summary_output
+      verify: |
+        The CLI 'bondctl portfolio summary' shows correct NAV, exposures and P&L.
+    - test: bond_yield_calc
+      verify: |
+        Known bonds produce correct YTM and durations within tolerance.
+    - test: risk_alerts
+      verify: |
+        Alert triggers when scenario conditions met (e.g. covenant breach → SELL).
+operations:
+  reproducibility:
+    - Use fixed-point (decimal) arithmetic for all money and yield calculations.
+    - Maintain time-indexed data: record snapshot_date for all market data.
+    - Disable any randomization or ML in MVP.
+  logging_metrics:
+    - Structured logs for data ingestion (timestamps, source).
+    - Track latency of API calls to T-Investments/MOEX.
+    - Monitor data freshness (missing quotes).
+security_and_data_access:
+  - Broker API keys: store in env vars, restrict to read-only scopes.
+  - Encryption: TLS for API calls; encrypt sensitive tokens at rest.
+  - Access control: role-based for internal UI; minimal privileges.
+  - Data privacy: No PII; portfolio-level data only.
+  - No automated trading: All recommendations require manual execution.
+  - Compliance: Follow OFAC/sanctions filtering on Russian securities where applicable.

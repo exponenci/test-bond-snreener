@@ -65,8 +65,12 @@ The RFCs are the implementation plan and decision record:
 - [RFC 0003: Analytics, screening, and portfolio construction](docs/rfcs/0003-analytics-screening-and-portfolio.md)
 - [RFC 0004: Issuer research and AI decision support](docs/rfcs/0004-research-and-ai.md)
 - [RFC 0005: Evaluation, execution, and operations](docs/rfcs/0005-evaluation-execution-and-operations.md)
+- [Architecture options and tradeoffs](docs/architecture-options.md)
+- [Implementation plan and milestones](docs/implementation-plan.md)
+- [Review of draft.xml suggestions](docs/draft-xml-review.md)
+- [Owner decisions](questions.md)
 
-The original requirements are retained in [draft.md](draft.md). Where it conflicts with an accepted RFC, the RFC wins.
+The original requirements are retained in [draft.md](draft.md), and later suggestions are retained in [draft.xml](draft.xml). They are advisory inputs. Where either conflicts with an accepted RFC, the RFC wins.
 
 ## Development status
 

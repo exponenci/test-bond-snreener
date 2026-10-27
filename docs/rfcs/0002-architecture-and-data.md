@@ -26,6 +26,8 @@ Every temporal record has `observed_at`, `effective_from`, optional `effective_t
 
 Core entities are account, instrument, bond terms, cash-flow event, quote/order-book snapshot, trading calendar, operation, tax lot, position snapshot, pending order, legal issuer, risk group, guarantor, rating event, financial statement, disclosure, evidence item, analytics snapshot, policy result, recommendation, approval, proposed order, execution, and outcome attribution.
 
+Effective-dated facts such as ratings, group membership, offers, calls, and financial statements use child/event records. They are not overwritten scalar columns or date arrays on the current instrument row. Cash-flow identity permits multiple event components on the same date and includes source/version; `(instrument, payment_date)` is not a sufficient key.
+
 Identifiers are provider-independent internally. Store FIGI, instrument UID, ISIN, registration number, ticker/class code, and issuer identifiers as mappings with validity ranges. Never join solely by display name. Human-reviewed mappings resolve issuer groups and guarantors; all mapping changes are audited.
 
 Prices record clean/dirty convention, accrued coupon, side (`bid`, `ask`, `last`, `close`), quantity/depth, currency, lot size, timestamp, and source. A valuation and a tradable decision may use different price policies; both must be declared.

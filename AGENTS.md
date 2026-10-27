@@ -12,7 +12,7 @@ The first release is read-only and produces reproducible analysis and proposed o
 
 Before changing behavior, read `README.md` and the accepted RFCs in `docs/rfcs/`. If code and an RFC disagree, call out the conflict. Change the RFC in the same change when making a durable architectural or product decision.
 
-`draft.md` is source material, not the specification. Preserve it for provenance; accepted RFCs take precedence.
+`draft.md` and `draft.xml` are source material, not specifications. Preserve them for provenance; accepted RFCs take precedence. `docs/draft-xml-review.md` records which `draft.xml` suggestions were adopted, corrected, deferred, or rejected.
 
 ## Engineering principles
 
@@ -24,6 +24,8 @@ Before changing behavior, read `README.md` and the accepted RFCs in `docs/rfcs/`
 - Use UTC internally and retain the market timezone where relevant. Business-day and coupon conventions must be explicit.
 - Keep raw provider payloads immutable. Normalize into versioned canonical records and record lineage.
 - Missing, stale, contradictory, or unverified data must lower confidence or block a recommendation. Never silently substitute zero.
+- Alerts are observations with severity, evidence, and policy effects. They must not encode unconditional trades such as “SELL immediately”; recommendations still pass data-quality, portfolio, and approval policy.
+- Label synthetic fixtures and hypothetical events explicitly. Never present a fabricated date, default, covenant breach, instrument mapping, or price as historical fact.
 - Never log brokerage tokens, account identifiers, personal data, or unredacted provider payloads containing them.
 
 ## Expected stack and layout
@@ -51,7 +53,7 @@ For each meaningful change:
 
 1. State the user-visible behavior and acceptance criteria.
 2. Add or update migrations and contracts compatibly.
-3. Add tests at the lowest useful layer. Financial formulas need table-driven tests against independently calculated fixtures, including amortization, accrued interest, offers, holidays, and zero/negative edge cases.
+3. Add tests at the lowest useful layer. Financial formulas need table-driven tests against independently calculated fixtures, including amortization, accrued interest, offers, holidays, irregular periods, multiple cash flows on one date, and zero/negative edge cases.
 4. Run formatting, static analysis, unit tests, and relevant integration tests.
 5. Document assumptions, data gaps, and operational impact.
 
