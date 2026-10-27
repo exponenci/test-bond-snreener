@@ -37,7 +37,7 @@ Official references:
                   PostgreSQL
                   + raw blobs
                        |
-                 CLI / local UI
+              Browser UI + CLI
 ```
 
 One Go process contains modules and background jobs; PostgreSQL stores canonical and analytical data. Raw documents may begin in PostgreSQL and move to object storage when size warrants it.
@@ -51,7 +51,7 @@ Tradeoffs:
 | Easy local development and replay | Multi-user isolation must be deliberately added before sharing |
 | Modules can later be extracted | Poor package boundaries can turn it into a tightly coupled application |
 
-Best fit: one owner, daily/hourly screening, modest universe, manual execution. This is the recommended starting point.
+Best fit: one owner, daily/hourly screening, modest universe, a local browser interface, and manual execution. This is the recommended starting point.
 
 ## Solution 2: Monolith plus worker queue
 

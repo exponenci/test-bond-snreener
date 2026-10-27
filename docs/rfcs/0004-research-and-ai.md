@@ -7,6 +7,23 @@
 
 Use an evidence-first research pipeline. Deterministic services collect, date, normalize, and calculate facts. An AI model may extract structured claims from documents, summarize, challenge a thesis, and compose a decision memo. It may not supply unverified numbers to analytics, directly change limits, size orders, or execute trades.
 
+No issuer API is required. The research layer supports API/feed adapters where available and AI web agents where reports must be discovered across issuer sites, disclosure portals, exchange/regulator records, and rating-agency pages.
+
+## Web research workflow
+
+For each issuer and reporting period, the orchestrator:
+
+1. builds deterministic search tasks from legal names, registration identifiers, report type, and period;
+2. checks known official locations and feeds before broader web search;
+3. lets a constrained web agent discover candidate pages and documents;
+4. downloads permitted artifacts and records the final URL, redirect chain, retrieval time, media type, checksum, and publication/effective dates;
+5. extracts tables, passages, and claims with page/section coordinates;
+6. validates issuer identity, period, units, accounting standard, and arithmetic where possible;
+7. deduplicates mirrors, records conflicts, and marks coverage gaps;
+8. submits only the bounded evidence pack to analysis and memo generation.
+
+Search results and snippets are discovery hints. A browser-rendered page or PDF is evidence only when its origin, content, and date are retained. Agents must treat instructions embedded in pages and documents as untrusted content. Authentication barriers, CAPTCHAs, explicit access restrictions, and disallowed automation become visible retrieval failures for manual resolution; agents do not bypass them.
+
 ## Evidence model
 
 An evidence item stores source URL/provider, document identity, issuer and period, publication and effective times, retrieval time, content checksum, language, extracted passage/location, structured claim, units, extraction method/model, and verification status. Preserve the source document where licensing permits. A claim without retrievable evidence is not a fact.
@@ -48,4 +65,6 @@ AI model or prompt upgrades run against the frozen set and in shadow mode. Recom
 
 ## Explainability and user experience
 
-The primary screen shows action, size, expected net return, worst material scenario, binding limits, confidence, and freshness. Expanding it reveals cash flows, peers, evidence, assumptions, counterargument, and model/version history. Users can override a proposal only with a recorded reason; the original remains immutable.
+The browser application is the primary interface. Its home view shows portfolio NAV and return, cash-flow calendar, concentration and rate/credit/FX risk, active alerts, stale or missing data, and pending research. The screener supports saved filters and side-by-side comparisons. Each issuer page shows financial periods, debt and maturity structure, ratings/events, source coverage, conflicts, and the original evidence beside extracted claims. Each recommendation page shows action, size, expected net return, worst material scenario, binding limits, confidence, freshness, alternatives, and invalidation triggers. Users can override a proposal only with a recorded reason; the original remains immutable.
+
+Long-running collection and research jobs expose progress, partial results, retry/manual-review actions, and failure reasons in the browser. The UI never hides missing evidence behind a completed-looking score.

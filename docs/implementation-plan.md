@@ -43,12 +43,13 @@ Tasks:
 - Answer the blocking questions in `questions.md` and encode the initial risk policy.
 - Create the Go module, configuration schema, local PostgreSQL setup, migrations, and CI checks.
 - Scaffold `bondctl`, beginning with provider diagnostics and machine-readable output alongside human-readable tables.
+- Scaffold the browser application, shared design primitives, session/security boundary, and read-only health/data-source status page.
 - Build throwaway/read-only probes for T-Invest accounts, operations, portfolio, positions, bonds, coupons, events, quotes, order books, trading status, and user tariff.
 - Probe MOEX history/listing data and CBR curve retrieval for a small set of known bonds and dates.
 - Produce a capability matrix: fields, history, identifiers, timestamps, quotas, gaps, licensing/storage/redistribution terms, and fallback source.
 - Select decimal, migration, job, telemetry, and test-fixture libraries with small proof tests.
 
-Exit criteria: a real account can be read without secrets entering logs; five representative bonds map across sources; unknowns and source terms are recorded; architecture option is selected.
+Exit criteria: a real account can be read without secrets entering logs; five representative bonds map across sources; unknowns and source terms are recorded; architecture option is selected; the browser shows connector and snapshot health without exposing credentials.
 
 ## M1: Immutable ingestion and point-in-time model
 
@@ -73,8 +74,9 @@ Tasks:
 - Calculate money-weighted XIRR and time-weighted return with an explicit external-flow policy; attribute return initially to income, pull-to-par, rates/spread residual, FX, trades, and costs.
 - Create independent golden fixtures for premium/discount, coupon boundary, amortization, offer, holiday, and malformed-data cases.
 - Add `bondctl portfolio summary` and `bondctl bond analyze --isin ...`; expose equivalent versioned application services before committing to public HTTP schemas.
+- Add browser portfolio summary, position detail, cash-flow calendar, calculation provenance, reconciliation status, and clear loading/empty/error states.
 
-Exit criteria: selected real and synthetic portfolios reconcile within declared tolerances; every discrepancy is explained or blocks use; formulas match an independent implementation.
+Exit criteria: selected real and synthetic portfolios reconcile within declared tolerances; every discrepancy is explained or blocks use; formulas match an independent implementation; the browser presents the same snapshot and results as the CLI.
 
 ## M3: Tradable universe and deterministic screener
 
@@ -87,6 +89,7 @@ Tasks:
 - Add DV01 and maturity/duration buckets to portfolio risk reporting.
 - Rank candidates after spread, slippage, fees, taxes where known, and confidence penalties.
 - Implement `bondctl screener` and `bondctl alerts`, plus CLI/API portfolio and screener views with reason codes for every exclusion.
+- Add browser screener with URL-addressable/saved filters, sorting, compare view, exclusion reasons, freshness, and CSV export of the displayed point-in-time result.
 
 Exit criteria: a timestamped run is reproducible, every candidate/exclusion is explainable, and last price cannot masquerade as executable price.
 
@@ -95,13 +98,16 @@ Exit criteria: a timestamped run is reproducible, every candidate/exclusion is e
 Tasks:
 
 - Create legal issuer, economic group, guarantor, and cross-issue mappings with review history.
-- Ingest official disclosures, financial statements, ratings, payment/covenant events, and document checksums.
+- Implement a common evidence-acquisition contract for API/feed, direct-document, and web-agent adapters.
+- Build constrained web-agent tasks that search official issuer/disclosure/exchange/regulator/rating sources, retrieve permitted HTML/PDF/XLS artifacts, and record citations, checksums, dates, and failures.
+- Ingest official disclosures, financial statements, ratings, payment/covenant events, and document checksums without requiring issuer APIs.
 - Extract period-aware leverage, coverage, cash flow, liquidity, debt maturity, and disclosure-freshness features.
 - Build issuer dossiers and evidence coverage/conflict checks.
+- Add browser issuer dossiers with source document viewer/link, claim-to-source navigation, period comparison, coverage gaps, conflicts, and manual correction/retry workflow.
 - Add market stress signals across an issuer's issues and rating/sector peers.
 - Add versioned, configurable observations for spread widening, falling-price breadth across issues, and price/volume anomalies. Treat them as review triggers rather than direct trade commands.
 
-Exit criteria: every held issuer and top candidate has a dated dossier; material claims link to source evidence; missing/conflicting facts lower confidence or block recommendation.
+Exit criteria: every held issuer and top candidate has a dated dossier; material claims link to source evidence; missing/conflicting facts lower confidence or block recommendation; an issuer with no API can be researched end-to-end through the web-agent path and reviewed in the browser.
 
 ## M5: Scenarios, policy, and portfolio proposals
 
@@ -112,6 +118,7 @@ Tasks:
 - Estimate replacement-trade benefit after both legs' costs and lot rounding.
 - Add a transparent baseline optimizer; compare it with greedy ranking before considering a complex solver.
 - Emit hold/current/proposed portfolios, trades, constraint slack, scenario results, and a no-trade alternative.
+- Add browser proposal comparison with current/proposed weights, trade rationale, scenario deltas, binding limits, and drill-down to evidence.
 
 Exit criteria: proposals obey all hard constraints after rounding, improve the declared objective under stated assumptions, and remain stable under reasonable perturbations.
 

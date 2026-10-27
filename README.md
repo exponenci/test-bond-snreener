@@ -11,7 +11,7 @@ The goal is to improve net, risk-adjusted portfolio return. No screener can guar
 
 ## Product boundary
 
-The initial product is read-only. It imports accounts and market data, builds a point-in-time portfolio, researches issuers, filters and scores alternatives, and emits a proposed action with evidence. A human approves and places each order.
+The initial product is read-only. It imports accounts and market data, builds a point-in-time portfolio, researches issuers through available feeds and evidence-grounded web agents, filters and scores alternatives, and emits a proposed action with evidence. A human approves and places each order.
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,10 @@ flowchart LR
 ```
 
 AI does not calculate authoritative cash flows, yields, limits, or order sizes. It explains evidence, identifies gaps, challenges assumptions, and compares candidates that deterministic code has already validated.
+
+Issuers are not required to provide APIs. Research adapters may consume official APIs or feeds when available, but web agents must also locate reports and disclosures on issuer, exchange, regulator, and rating-agency sites; download permitted documents; extract structured claims; and retain citations and snapshots. If a report cannot be retrieved or verified, the dossier shows the gap and confidence falls.
+
+The primary product interface is a browser application. It should make the portfolio, screener, issuer dossiers, evidence, scenarios, recommendations, and data-quality problems easy to inspect. `bondctl` remains available for diagnostics, batch work, and reproducible testing.
 
 ## First useful release
 
@@ -50,7 +54,7 @@ Floaters, inflation-linked instruments, robust tax modeling, optimization, AI re
 |---|---|---|
 | 0 | Data contracts and provider spike | Account and instrument snapshots reconcile; source limits documented |
 | 1 | Fixed-rate portfolio ledger and analytics | Golden portfolios and independent yield fixtures match within declared tolerance |
-| 2 | Universe, OFZ curve, filters, risk dashboard | Point-in-time screens are reproducible and stale data blocks decisions |
+| 2 | Browser portfolio, universe, OFZ curve, filters, and risk dashboard | Point-in-time screens are reproducible and stale data blocks decisions |
 | 3 | Issuer evidence and credit scorecards | Every score links to dated evidence; contradictions and missing facts are visible |
 | 4 | Portfolio proposals and AI investment memo | Policy-valid recommendations survive walk-forward paper evaluation |
 | 5 | Approval workflow and optional broker orders | Idempotency, kill switch, reconciliation, and shadow-mode criteria pass |

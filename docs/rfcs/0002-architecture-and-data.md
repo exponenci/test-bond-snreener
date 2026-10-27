@@ -11,14 +11,14 @@ Begin as a Go modular monolith backed by PostgreSQL. Use asynchronous jobs insid
 
 | Module | Responsibility |
 |---|---|
-| Connectors | T-Investments, exchange/reference data, CBR curves/rates, ratings, issuer disclosures, and news |
+| Connectors | T-Investments, exchange/reference data, CBR curves/rates, ratings, disclosure feeds, web research, and documents |
 | Raw store | Immutable responses with provider, request, retrieval time, checksum, and schema version |
 | Canonical store | Point-in-time instruments, cash flows, prices, accounts, operations, issuers, and evidence |
 | Analytics | Ledger, pricing, yield, duration, spread, scenarios, risk, and attribution |
 | Policy | Eligibility, freshness, concentration, liquidity, risk budget, and approval gates |
 | Research | Issuer evidence extraction, scorecards, contradiction detection, and AI memos |
 | Decisions | Candidate ranking, portfolio proposals, recommendation history, and outcomes |
-| Delivery | CLI/API first; dashboard and notifications later |
+| Delivery | Browser application as the primary interface; CLI for diagnostics, batch work, and reproducible operations |
 
 ## Canonical records
 
@@ -56,6 +56,8 @@ Before schema implementation, verify against current official provider documenta
 4. terms for storing, deriving, and redistributing data in a multi-user product.
 
 Record the result as an RFC amendment. Connector capability gaps must not be papered over with scraping or inferred values.
+
+Issuer research does not depend on issuer-provided APIs. All acquisition methods implement a common contract returning a source locator, retrieval status, publication/effective times when known, content checksum, media type, access method, and immutable artifact reference. Implementations may use an official API/feed, direct permitted download, or a web agent that searches and navigates public pages. Browser automation is a fallback for discovery and retrieval, not a license to bypass authentication, access controls, robots policy, or redistribution terms.
 
 ## Reliability and security
 

@@ -39,7 +39,7 @@ These questions change architecture, risk policy, data cost, or release scope. S
 24. Are you willing to include defaults, delistings, restructurings, and periods with incomplete data even when this materially lowers measured performance? Suggested: yes; otherwise results are not decision-grade.
 25. If shared, do you imagine open-source self-hosting, a hosted private tool for friends, or a commercial service? Will users connect their own T-Invest tokens?
 26. Should users receive the same model with configurable risk limits, or personalized recommendations based on goals and finances? The latter materially increases product and legal complexity.
-27. Which interface should come first: CLI, Telegram bot, or web dashboard? Suggested: CLI for validation, then a small web dashboard.
+27. The browser application is now the primary interface and CLI remains an operator tool. Which access model should the first version use: local browser only, private remote login, or public accounts? Suggested: local browser only.
 
 ## Architecture selection
 
