@@ -1,50 +1,41 @@
-# Owner Questions
+# Owner Decisions and Open Questions
 
-These questions change architecture, risk policy, data cost, or release scope. Suggested defaults let implementation begin without waiting; replace them with your decisions.
+The owner decisions below supersede earlier suggested defaults. Unanswered items may use conservative, reversible implementation defaults, but cannot be silently treated as permission for live recommendations or orders.
 
-## Blocking before M0 is complete
+## Decisions recorded on 2026-10-28
 
-1. Is the first release only for your own portfolio, and may it remain a local application? Suggested: personal, local, single-user MVP.
-2. Must it run continuously when your laptop is off, or is a scheduled/manual daily refresh enough? Suggested: daily refresh plus manual rerun.
-3. Which T-Invest account types must be supported: ordinary brokerage, IIS, both, or multiple accounts of each type? What tax residency and tax treatment should calculations assume?
-4. Is the initial universe RUB fixed-rate MOEX bonds available through T-Invest, or must MVP include floaters, amortizing bonds, offers, FX-linked bonds, and qualified-investor instruments? Suggested: RUB fixed-rate, including amortization and offers; no qualified-only instruments.
-5. What cash may be invested, what cash reserve must remain, and are deposits/money-market funds legitimate alternatives to a bond?
-6. What is the actual decision horizon: a fixed date, rolling 24 months, or liability dates? May bonds mature beyond it if an exit is liquid?
-7. What loss can you tolerate over one year and in a severe stress scenario, in RUB and percent? Is there a hard drawdown at which the system must recommend reducing risk?
-8. Confirm or replace the draft limits: 15% high yield, 3–5% long duration, 15–25% FX, and rating-based issuer limits. How should unrated, subordinated, structured, and replacement bonds be capped?
-9. Are leverage, margin, short positions, and borrowing categorically forbidden? Suggested: forbid all four.
-10. Should recommendations optimize expected terminal wealth, worst-case/expected-shortfall-adjusted return, or a required return with minimum risk? Suggested: maximize conservative expected return subject to a hard stress-loss budget.
+| Topic | Decision |
+|---|---|
+| Audience | Personal, single-user MVP. |
+| Interfaces and cadence | Browser and CLI; full analysis once per day in server mode and on demand through one action. |
+| Accounts | Multiple ordinary T-Invest brokerage accounts, consolidated and individually visible. Historical operation reports/exports must be ingestible when broker history is insufficient. |
+| Execution | Read-only analysis and proposed orders first; owner places orders manually. Future automation requires RFC 0005 promotion gates and a separate authorizing RFC. |
+| Capital and risk | Start around 300,000 RUB and support growth to 1,500,000 RUB. Proposed portfolio combined-stress loss budget is 5% of consolidated NAV across all included accounts, with separate interim-drawdown and horizon-loss gates; it is not a guarantee of maximum realized loss. |
+| Horizon | Fixed end-of-2027 decision horizon, configurable for later decisions. |
+| Costs | Owner-supplied 0.04% commission for each operation and provisional 15% income-tax assumption; actual tariff and tax treatment require verification. |
+| Financing | No credit, margin, borrowing, leverage, or short positions. |
+| Universe | Inventory all bonds accessible to the account and mark eligibility/support explicitly. Prioritize fully validated fixed-rate RUB analytics; qualified-only bonds are optional and never assumed eligible. |
+| Alternatives | Compare a proposed bond trade with hold, cash, duration-matched OFZ, and a bank deposit when dated deposit terms are available. Deposit placement is manual and outside the broker order path. |
+| Deployment | This computer has no Docker or Docker Compose. Native local development is required; portability to a later Docker host is desirable. |
+| Credentials | None available until implementation is complete. Use labeled mocks and fixtures; live connector and financial outcomes remain unverified. |
 
-## Data and research choices
+The system may suggest buying for expected price appreciation, holding for coupons/terminal value, selling when forward risk/return weakens, or making no bond trade. Financial assumptions and position limits must be justified and evaluated; examples from the original draft are not owner-approved allocations.
 
-11. What monthly budget is acceptable for market, ratings, financial-statement, and news data: zero, modest, or commercial? May the project store source documents locally?
-12. Is Russian-only evidence acceptable, and which sources do you already trust or subscribe to?
-13. May an AI provider receive issuer documents and pseudonymized portfolio weights? May it receive exact holdings/account values? Suggested: documents and rounded weights only; no account identifiers or tokens.
-14. How fresh must prices and issuer evidence be for a recommendation during market hours and outside them?
-15. Do you have historical broker reports or operation exports that should seed the ledger and validate T-Invest history coverage?
+## Decisions still needed before live recommendation use
 
-## Recommendation and execution policy
+1. How much cash must remain outside the investable portfolio for emergencies or near-term spending? Which ordinary brokerage accounts are included in consolidated NAV for the 5% stress budget?
+2. Confirm tax residency, taxable income categories, exemptions, loss offsets, and whether the 15% estimate is intended as a flat planning rate across accounts and years. Actual broker withholding and tax-lot data may differ.
+3. Which accounts are in scope, and are any IIS or other account types later required? Are all accounts owned by the same tax person?
+4. Is the owner a qualified investor? Should eligible qualified-only issues be analyzed when data permits, or merely inventoried?
+5. Which issuers, sectors, maturities, currencies, ratings, and structures are prohibited? What cash reserve, liquidity horizon, and single-name exposure are acceptable?
+6. May bonds maturing after 2027 be bought when a plausible exit is liquid? What should happen if market depth cannot support the modeled exit by the horizon?
+7. Which bank deposits are realistically available, at what amount/term/withdrawal conditions, and how should deposit insurance and reinvestment risk be represented? Without verifiable dated offers, show the deposit comparator as unavailable.
+8. Which historical broker reports or exports can be supplied, and what earliest operation date is needed for an opening-balance reconciliation?
+9. What minimum expected net improvement should justify two-sided turnover and model uncertainty? Should a risk-limit breach ever allow a documented owner override?
+10. What freshness and data-coverage thresholds are acceptable for prices, bond terms, issuer reports, and deposit quotes?
+11. What data subscriptions or source-document storage budget is acceptable? May an AI provider receive issuer documents and rounded portfolio weights, or should research remain local?
+12. What access model should the browser use on a later always-on host? Native local access is the initial assumption; remote exposure needs authentication and secret handling.
 
-16. How often should the system screen and recommend: on demand, daily, weekly, or after material events?
-17. Should it recommend only rotations among bonds, or also recommend holding cash and reducing total bond exposure?
-18. What minimum expected improvement must justify turnover, tax realization, and analysis uncertainty?
-19. Which execution path is acceptable for the first useful version: analysis only, proposed orders copied manually, or API submission after explicit approval? Suggested: proposed orders copied manually.
-20. Should the system ever issue an urgent sell recommendation from a credit event outside a normal review cycle? Which channels should notify you?
-21. Who can override a hard limit, if anyone? Suggested: hard eligibility and data-quality limits cannot be overridden; risk limits require a recorded owner override.
+## Gates independent of owner answers
 
-## Evaluation and sharing
-
-22. Which benchmark reflects success: OFZ portfolio of matching duration, deposit/key-rate proxy, a bond index, or a blend? Suggested: report all available, make duration-matched OFZ primary.
-23. What evaluation period and shadow-mode duration would make you comfortable acting on recommendations?
-24. Are you willing to include defaults, delistings, restructurings, and periods with incomplete data even when this materially lowers measured performance? Suggested: yes; otherwise results are not decision-grade.
-25. If shared, do you imagine open-source self-hosting, a hosted private tool for friends, or a commercial service? Will users connect their own T-Invest tokens?
-26. Should users receive the same model with configurable risk limits, or personalized recommendations based on goals and finances? The latter materially increases product and legal complexity.
-27. The browser application is now the primary interface and CLI remains an operator tool. Which access model should the first version use: local browser only, private remote login, or public accounts? Suggested: local browser only.
-
-## Architecture selection
-
-28. Select a starting architecture from `docs/architecture-options.md`: Solution 1 (recommended local modular monolith), Solution 2 (monolith plus workers), or Solution 3 (event-driven services).
-29. Select a data strategy: A (T-Invest only), B (recommended T-Invest + MOEX + CBR + official evidence), or C (commercial normalized data).
-30. Select a deployment: local Docker Compose, one private server, or managed cloud.
-
-Record answers beneath each question or in a dated decision section. Unanswered questions use the suggested default only for reversible implementation work; money movement and external-user release require explicit answers.
+Provider documentation, licensing, current account capabilities, historical operation coverage, price conventions, tax fields, MOEX/CBR coverage, and five cross-source instrument mappings still require live verification. The mock implementation can be reviewed without those inputs; it cannot be called production ready or generate actionable live trades. See [provider capabilities](docs/provider-capabilities.md) and [implementation plan](docs/implementation-plan.md).

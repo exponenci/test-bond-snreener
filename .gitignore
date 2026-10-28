@@ -1,0 +1,4 @@
+/var/
+/.gocache/
+/bondctl
+*.test

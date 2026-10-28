@@ -1,7 +1,9 @@
 # Implementation Plan and Milestones
 
-- Status: Proposed
+- Status: Accepted for sequential implementation; live-data gates remain open
 - Planning unit: milestone exit criteria, not calendar promises
+
+Each milestone is implemented and reviewed on its own branch with a commit for logic or new functionality. A later milestone starts from the reviewed predecessor. Synthetic fixtures allow development without credentials; they do not satisfy a live-data or trading gate.
 
 ## Dependency view
 
@@ -40,16 +42,16 @@ M3 and M4 can proceed in parallel once identifiers and temporal rules from M1 ar
 
 Tasks:
 
-- Answer the blocking questions in `questions.md` and encode the initial risk policy.
+- Record the owner's decisions in `questions.md`: single user, ordinary multi-account, end-2027 horizon, 5% modeled stress budget, no leverage, 0.04% fee per operation, provisional 15% income tax, and 300,000 to 1,500,000 RUB budget range. Keep unanswered live-use questions visible.
 - Create the Go module, configuration schema, local PostgreSQL setup, migrations, and CI checks.
-- Scaffold `bondctl`, beginning with provider diagnostics and machine-readable output alongside human-readable tables.
-- Scaffold the browser application, shared design primitives, session/security boundary, and read-only health/data-source status page.
+- Scaffold `bondctl run|serve|status`, with one on-demand workflow, a daily scheduled workflow, and machine-readable status alongside human-readable output. Both begin in explicitly labeled mock mode.
+- Scaffold the loopback browser application, session/security boundary, and read-only health/data-source status page. A browser on a remote host requires a separate access design.
 - Build throwaway/read-only probes for T-Invest accounts, operations, portfolio, positions, bonds, coupons, events, quotes, order books, trading status, and user tariff.
 - Probe MOEX history/listing data and CBR curve retrieval for a small set of known bonds and dates.
-- Produce a capability matrix: fields, history, identifiers, timestamps, quotas, gaps, licensing/storage/redistribution terms, and fallback source.
+- Maintain `docs/provider-capabilities.md`: fields, history, identifiers, timestamps, quotas, gaps, licensing/storage/redistribution terms, fallback source, and proof state.
 - Select decimal, migration, job, telemetry, and test-fixture libraries with small proof tests.
 
-Exit criteria: a real account can be read without secrets entering logs; five representative bonds map across sources; unknowns and source terms are recorded; architecture option is selected; the browser shows connector and snapshot health without exposing credentials.
+Mock-scaffold exit criteria: native Go CLI/browser and daily/on-demand orchestration run without Docker, synthetic status is visibly labeled, configuration and tests cover owner policy inputs, and unknown source capabilities are recorded. Live-data exit criteria, pending credentials: a real account is read without secrets entering logs, five representative bonds map across sources, account history and source terms are checked, and browser health shows connector and snapshot state. Mock exit never authorizes live recommendations.
 
 ## M1: Immutable ingestion and point-in-time model
 
@@ -67,7 +69,7 @@ Exit criteria: replay is deterministic; no later fact leaks into an earlier quer
 
 Tasks:
 
-- Reconstruct holdings and cash from operations, including accrued interest, coupons, amortization, fees, and transfers.
+- Reconstruct account-level and consolidated holdings and cash from historical operations, including accrued interest, coupons, amortization, fees, tax withholding, and transfers. Support owner report/export import when broker history is incomplete and flag unresolved opening balances.
 - Reconcile reconstructed state with broker positions, cash, blocked quantities, and pending orders.
 - Generate fixed-rate contractual cash flows with business-day and settlement conventions.
 - Calculate clean/dirty price, accrued interest, YTM/YTW, duration, convexity, total P&L, and forward return.
@@ -82,12 +84,12 @@ Exit criteria: selected real and synthetic portfolios reconcile within declared 
 
 Tasks:
 
-- Build the T-Invest-tradable MOEX bond universe and qualification/trading-status filters.
+- Inventory all bonds accessible through configured accounts, with explicit source coverage, qualification, trading status, analytics support, and exclusion reasons. Begin decision-grade screening with validated fixed-rate RUB issues; do not claim full analytics coverage from inventory coverage.
 - Ingest bid/ask, depth, turnover, zero-trade days, and data freshness.
 - Ingest the CBR/MOEX benchmark curve and calculate duration-matched spread with fit diagnostics.
 - Add configurable maturity, currency, coupon, rating, liquidity, lot, duration, and concentration filters.
 - Add DV01 and maturity/duration buckets to portfolio risk reporting.
-- Rank candidates after spread, slippage, fees, taxes where known, and confidence penalties.
+- Rank candidates after spread, slippage, both operation fees, estimated taxes where supported, and confidence penalties.
 - Implement `bondctl screener` and `bondctl alerts`, plus CLI/API portfolio and screener views with reason codes for every exclusion.
 - Add browser screener with URL-addressable/saved filters, sorting, compare view, exclusion reasons, freshness, and CSV export of the displayed point-in-time result.
 
@@ -113,11 +115,11 @@ Exit criteria: every held issuer and top candidate has a dated dossier; material
 
 Tasks:
 
-- Define rate, curve, spread, default/recovery, FX, and liquidity scenarios.
+- Define rate, curve, spread, default/recovery, FX, and liquidity scenarios through the end-of-2027 horizon, with an explicit combined-stress loss amount and sensitivity to model assumptions.
 - Implement issuer/group/sector/currency/duration/liquidity limits and stress loss budgets.
 - Estimate replacement-trade benefit after both legs' costs and lot rounding.
 - Add a transparent baseline optimizer; compare it with greedy ranking before considering a complex solver.
-- Emit hold/current/proposed portfolios, trades, constraint slack, scenario results, and a no-trade alternative.
+- Emit hold/current/proposed portfolios, trades, constraint slack, scenario results, and a no-trade alternative. Compare cash, duration-matched OFZ, and a verifiable dated deposit offer when available; deposit placement remains manual.
 - Add browser proposal comparison with current/proposed weights, trade rationale, scenario deltas, binding limits, and drill-down to evidence.
 
 Exit criteria: proposals obey all hard constraints after rounding, improve the declared objective under stated assumptions, and remain stable under reasonable perturbations.
@@ -141,7 +143,7 @@ Tasks:
 - Model bid/ask, fills, missed fills, latency, fees, taxes, recoveries, and liquidity sensitivity.
 - Add `bondctl backtest --from ... --to ...` only after point-in-time and survivorship controls are enforced by the replay layer.
 - Compare with cash, duration-matched OFZ, and unchanged-portfolio benchmarks.
-- Run scheduled live recommendations without orders; capture freshness, drift, failures, and later outcomes.
+- Run the same full analysis once daily in server mode and on demand from CLI/browser without orders; capture freshness, drift, failures, and later outcomes. Server startup may refresh state, but a mock status cycle is not a full live analysis.
 - Add dashboards, alerts, backups/restore, incident procedures, and kill-switch drill.
 
 Exit criteria: predeclared risk and performance gates from RFC 0005 pass out of sample and in shadow mode; operational recovery is demonstrated. A profitable backtest alone does not pass the gate.
@@ -178,5 +180,5 @@ Every milestone includes schema migrations, fixtures, metrics, structured/redact
 - Microservices, Kafka, Kubernetes, and a feature store without demonstrated scale.
 - Complex machine-learned ranking before a deterministic baseline is measured.
 - Short-horizon rise/fall forecasting until its target, economic mechanism, transaction-cost hurdle, calibration method, and incremental out-of-sample value are approved in a new RFC.
-- Full tax optimization until account type and reliable operation/tax data are known.
+- Full tax optimization until reliable operation/tax data and owner-specific treatment are known; the provisional 15% income-tax estimate is displayed with its assumptions.
 - Intraday strategies, leverage, derivatives, and short selling.

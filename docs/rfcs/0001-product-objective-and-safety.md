@@ -5,7 +5,7 @@
 
 ## Decision
 
-Build a portfolio decision system whose objective is to maximize expected net terminal wealth subject to explicit risk, liquidity, suitability, and evidence constraints. The initial horizon is configurable and defaults to 24 months. Targets such as 18–22% annual return are aspirations used for comparison, not constraints the system may satisfy by hiding risk.
+Build a portfolio decision system whose objective is to maximize expected net terminal wealth subject to explicit risk, liquidity, suitability, and evidence constraints. The initial owner decision horizon ends on 2027-12-31 (Europe/Moscow market date); keep it configurable for later decisions. There is no required return target and no promise of profit.
 
 For a proposed portfolio \(w\), the conceptual objective is:
 
@@ -41,13 +41,17 @@ Each recommendation contains:
 
 ## Initial policy defaults
 
-Defaults from the draft remain configurable: 15% maximum high-yield exposure, 3–5% maximum long-duration exposure, 15–25% FX exposure, and rating-sensitive issuer limits. These are hypotheses. Before real use, the owner must define drawdown tolerance, emergency cash needs, tax status, qualified-investor status, prohibited issuers, and maximum acceptable loss under stress.
+The owner starts with approximately 300,000 RUB of investable budget, with a planned increase toward 1,500,000 RUB. The hard planning gate is modeled combined-stress loss of no more than 5% of consolidated NAV across all included owner accounts at the decision snapshot. Evaluate interim drawdown and terminal loss at the end-of-2027 horizon separately; a proposal must pass both gates. This is a scenario budget, not a guarantee or a stop-loss: defaults, gaps, and illiquidity can cause a larger realized loss. Show the RUB stress amount, scenario definitions, coverage, and sensitivity for every proposal. If a scenario cannot be priced credibly, abstain from the affected trade. Preserve room for an owner-defined cash reserve; until specified, show investable cash explicitly and never infer that all account cash may be invested.
+
+The owner has multiple ordinary T-Invest brokerage accounts. Model a configurable 0.04% commission on each buy or sell operation and a provisional 15% income-tax rate. These are owner-supplied planning assumptions, not verified broker tariff or tax determinations. Distinguish estimated tax from actual withheld tax, expose uncertainty, and never assert a precise after-tax advantage when taxable basis or treatment is unknown. Forbid margin, credit, borrowing, and short positions in policy and proposed orders.
+
+Initial concentration, duration, rating, liquidity, and issuer limits remain configurable hypotheses to be set by documented financial judgment. The draft's 15% high-yield, 3–5% long-duration, and 15–25% FX ranges are not accepted risk allocations for the owner. The 5% combined-stress budget does not replace those independent limits. Before live recommendations, resolve emergency cash needs, tax treatment, qualified-investor status, and prohibited issuers.
 
 Hard gates include unsupported investor eligibility, unknown redemption cash flow, stale or absent executable price, breached issuer/group limit, insufficient liquidity for the proposed size, and unavailable account state. A rating is evidence, never a substitute for credit analysis.
 
 ## Scope
 
-MVP includes read-only account synchronization, fixed-rate RUB bonds, portfolio accounting, OFZ-relative screening, issuer-group risk, and human-reviewed proposals.
+The personal, single-user MVP includes read-only synchronization of all configured ordinary brokerage accounts, historical operation reporting, portfolio accounting, an inventory of accessible bonds, fixed-rate RUB bond analytics, OFZ-relative screening, issuer-group risk, cash/deposit comparison, and human-reviewed proposals in both CLI and browser interfaces. The engine may propose a buy for expected price appreciation, a buy-and-hold income position, a sale or reduction when forward risk/return deteriorates, or no bond trade. Deposit placement remains a manual external action; quote a deposit only when dated rate, term, withdrawal and tax assumptions are available, otherwise show an explicit unpriced alternative. A bond maturing after the horizon needs a stressed exit price and liquidity estimate or must be excluded from actionable proposals. Every decision compares terminal wealth at the horizon after modeled costs and risks. Do not present an unsupported bond as analyzed merely because it appears in the inventory.
 
 Deferred work includes autonomous trading, leverage, derivatives, intraday strategies, personalized public advice, and performance promises. Multi-user release requires a separate legal, privacy, suitability, and operational review for the target jurisdictions.
 

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bond Screener local configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "listen_address", "state_path", "daily_time", "market_timezone", "decision_horizon", "commission_bps", "estimated_income_tax_bps", "stress_loss_budget_bps", "initial_budget_kopecks", "planned_budget_kopecks"],
+  "properties": {
+    "mode": {"const": "mock"},
+    "listen_address": {"type": "string", "minLength": 1},
+    "state_path": {"type": "string", "minLength": 1},
+    "daily_time": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+    "market_timezone": {"type": "string", "minLength": 1},
+    "decision_horizon": {"type": "string", "format": "date"},
+    "commission_bps": {"type": "integer", "minimum": 0},
+    "estimated_income_tax_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "stress_loss_budget_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "initial_budget_kopecks": {"type": "integer", "minimum": 0},
+    "planned_budget_kopecks": {"type": "integer", "minimum": 0}
+  }
+}

@@ -32,7 +32,9 @@ AI does not calculate authoritative cash flows, yields, limits, or order sizes. 
 
 Issuers are not required to provide APIs. Research adapters may consume official APIs or feeds when available, but web agents must also locate reports and disclosures on issuer, exchange, regulator, and rating-agency sites; download permitted documents; extract structured claims; and retain citations and snapshots. If a report cannot be retrieved or verified, the dossier shows the gap and confidence falls.
 
-The primary product interface is a browser application. It should make the portfolio, screener, issuer dossiers, evidence, scenarios, recommendations, and data-quality problems easy to inspect. `bondctl` remains available for diagnostics, batch work, and reproducible testing.
+The MVP is for one owner and has both browser and `bondctl` interfaces. Both should expose the same versioned analysis. Server mode runs a full analysis daily, and one on-demand action runs the same workflow. The browser should make the portfolio, screener, issuer dossiers, evidence, scenarios, recommendations, and data-quality problems easy to inspect. Deposit placement and broker orders remain manual actions.
+
+The owner has multiple ordinary T-Invest brokerage accounts, an initial budget near 300,000 RUB growing toward 1,500,000 RUB, and a decision horizon ending 2027-12-31. The planning assumptions are 0.04% commission per operation and 15% income tax, subject to verification. Margin, credit, borrowing, and short positions are forbidden. Proposed portfolios must fit a modeled 5% combined-stress loss budget against consolidated NAV across all included accounts; realized losses can exceed a modeled scenario. The system compares buy, hold, reduce/sell, and no-trade choices with cash, OFZ, and a deposit when comparable deposit terms are known.
 
 ## First useful release
 
@@ -41,10 +43,10 @@ The MVP is successful when it can:
 1. Import all configured T-Investments accounts and reconcile positions, cash, operations, and pending orders.
 2. Build fixed-rate bond cash flows and independently validated YTM/YTW, accrued interest, duration, and total-return figures.
 3. Aggregate exposure by issue, issuer group, guarantor, sector, currency, coupon type, maturity, and rating.
-4. Screen a tradable MOEX universe using executable prices, liquidity, investor eligibility, and configurable constraints.
+4. Inventory the bonds accessible through the configured accounts, then screen supported, eligible MOEX issues using executable prices, liquidity, and configurable constraints. Fixed-rate RUB bonds are the first fully validated analytics path; unsupported structures remain visible with explicit exclusion reasons.
 5. Compare each candidate with duration-matched OFZ and peer bonds.
 6. Produce a buy/hold/reduce/sell/watch recommendation with timestamped sources, assumptions, confidence, downside scenarios, and a proposed position size.
-7. Record the decision and later attribute realized outcome to carry, rates, spread, FX, defaults, costs, and model error.
+7. Record the decision and later attribute realized outcome to carry, rates, spread, FX, defaults, costs, and model error. Include historical operations and an owner-supplied report/export path when the broker history is incomplete.
 
 Floaters, inflation-linked instruments, robust tax modeling, optimization, AI research, and order submission follow only after the fixed-rate accounting baseline passes its acceptance tests.
 
@@ -73,11 +75,24 @@ The RFCs are the implementation plan and decision record:
 - [Implementation plan and milestones](docs/implementation-plan.md)
 - [Review of draft.xml suggestions](docs/draft-xml-review.md)
 - [Owner decisions](questions.md)
+- [Provider capability and live-verification register](docs/provider-capabilities.md)
 
 The original requirements are retained in [draft.md](draft.md), and later suggestions are retained in [draft.xml](draft.xml). They are advisory inputs. Where either conflicts with an accepted RFC, the RFC wins.
 
 ## Development status
 
-The repository currently contains the product and architecture specification. No production code exists yet. Start with the Phase 0 provider spike described in RFC 0002; do not begin with an autonomous agent or trading strategy.
+The M0 command and browser scaffold runs with labeled synthetic data. It does not connect to a broker, calculate a real bond recommendation, or prove provider coverage. Live capabilities remain in the [verification register](docs/provider-capabilities.md). No credentials are required for the scaffold; tokens and historical reports will be supplied later.
 
-Configuration belongs in versioned files with a schema. Credentials belong in environment variables or a secret manager and must never be committed. Once the Go module exists, the standard local checks will be `go fmt ./...`, `go vet ./...`, and `go test ./...`; integration tests should use recorded/redacted fixtures by default.
+Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
+
+```sh
+go run ./cmd/bondctl run -config configs/local.example.json
+go run ./cmd/bondctl status -config configs/local.example.json -json
+go run ./cmd/bondctl serve -config configs/local.example.json
+```
+
+`run` writes a synthetic status snapshot, `status` reads it, and `serve` refreshes on startup, schedules a daily mock cycle at the configured Moscow time, and listens on `127.0.0.1:8080` by default. Stop the server with Ctrl+C. The configured `var/status.json` is local generated state; prior runs are retained in `var/runs/` with versioned, non-secret replay inputs and their hashes. Source reason text is diagnostic and excluded from the replay hash. Neither file is live market evidence. The M0 CLI uses this file store; PostgreSQL persistence follows with canonical ingestion.
+
+For local PostgreSQL bootstrap, install PostgreSQL natively, then run `createdb bond_screener` and `psql -v ON_ERROR_STOP=1 -d bond_screener -f migrations/0001_foundation.up.sql`. Apply this migration once to a fresh database: it fails on existing tables instead of silently accepting a divergent schema. No container runtime is needed. Future live operation must first pass account, source, reconciliation, and policy gates.
+
+Configuration belongs in versioned files with a schema. Credentials belong in environment variables or a secret manager and must never be committed. Local checks are `go fmt ./...`, `go vet ./...`, and `go test ./...`; integration tests should use recorded/redacted fixtures by default.

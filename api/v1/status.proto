@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+message SourceStatus {
+  string name = 1;
+  string state = 2;
+  int32 account_count = 3;
+  string reason = 4;
+}
+
+message AnalysisStatus {
+  string run_id = 1;
+  string as_of_utc = 2;
+  string completed_at_utc = 3;
+  string state = 4;
+  string mode = 5;
+  string input_sha256 = 6;
+  string engine_version = 7;
+  string decision_horizon = 8;
+  repeated SourceStatus sources = 9;
+  bool recommendations_allowed = 10;
+  repeated string data_gaps = 11;
+  string failure_code = 12;
+  string config_sha256 = 13;
+}

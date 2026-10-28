@@ -1,0 +1,24 @@
+# Provider Capability and Verification Register
+
+- Status: Unverified for live use
+- Updated: 2026-10-28
+- Evidence available: synthetic fixtures and the prior source survey in [architecture options](architecture-options.md); no account token, live account read, five-bond mapping, or terms review in this milestone
+
+This is a checklist for the M0 provider spike, not a claim that a source is complete or licensed for production. Record each probe's request shape, observation time, response checksum or redacted fixture, provider documentation version, and unresolved issue. Never place a token, account identifier, personal data, or unredacted sensitive response in this file.
+
+| Capability | Intended source | Current proof | Required live check and fallback |
+|---|---|---|---|
+| Ordinary accounts, portfolio, cash, blocked positions, pending orders | T-Invest | Mock only | Read every configured account and reconcile account-level and consolidated totals. Block recommendations on incomplete state. |
+| Historical operations, coupon, amortization, commissions, tax withholding, transfers | T-Invest; owner report/export | Mock only | Establish earliest available date, pagination, corrections, stable identity, units, and opening balance. Import a report when history is insufficient; mark unresolved cost basis and duplicate conflicts. |
+| Bond identifiers, terms, schedule, offers, qualification, trading state | T-Invest with MOEX/reference cross-check | Mock only | Map at least five representative issues across sources; check current and historical terms, amortization, multiple cash flows on a date, and eligibility. Unsupported structures remain inventory-only. |
+| Executable quotes, depth, lot size, turnover, historical liquidity | T-Invest and MOEX | Mock only | Check bid/ask timestamps, quantity, clean/dirty convention, units, history gaps, rate limits, and storage terms. Last trade alone cannot justify a proposed order. |
+| OFZ benchmark curve and market calendar | CBR and/or MOEX | Mock only | Verify historical retrieval, publication time, revisions, holiday coverage, curve fit, and permitted storage. Missing curve blocks relative-value claims. |
+| Issuer statements, ratings, payment/covenant events | Official issuer, exchange, regulator, rating sources | Mock only | Verify permitted retrieval and storage, publication/effective dates, identity and period. Keep coverage gaps and contradictions visible. |
+| Bank deposit comparator | Owner-selected dated public/bank offer or supplied terms | No source selected | Verify rate, term, minimum, early-withdrawal conditions, tax treatment, availability, and as-of date. Otherwise show deposit as unpriced; no automatic deposit opening. |
+| Provider quotas, retention, redistribution, and pricing | Current official terms for each source | Unverified | Review before live ingestion and again before any external-user deployment. Do not infer redistribution rights from public access. |
+
+## Live exit evidence
+
+M0 implementation may exit its mock-scaffold gate with a native Go server/CLI, configuration schema, deterministic fixtures, tests, and explicit `mock` status. It cannot pass the separate live-data gate until the owner supplies read-only access and any historical reports needed for reconciliation. The live gate requires a redacted account read, five representative cross-source bond mappings, documented source terms, observed quotas and date/price conventions, and a failure-mode test for gaps. Record the probe result and any RFC changes before enabling live recommendations.
+
+Representative mappings should include a plain OFZ, a corporate fixed-rate bond, an amortizing issue, an issue with an offer, and a currently restricted or unsupported issue where available. These are coverage categories, not claims that a particular instrument exists or is available to the owner.

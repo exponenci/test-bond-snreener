@@ -5,7 +5,7 @@
 
 ## Decision
 
-Begin as a Go modular monolith backed by PostgreSQL. Use asynchronous jobs inside the same deployable application for collection and analysis. Split services only when ownership, reliability, or measured workload requires it. Define external and durable internal contracts with Protocol Buffers.
+Begin as a Go modular monolith backed by PostgreSQL. Use asynchronous jobs inside the same deployable application for collection and analysis. Run a once-per-day full analysis and expose a single on-demand CLI/browser action that starts the same versioned workflow. Prevent overlapping runs for the same owner and preserve prior completed snapshots when a run fails. Split services only when ownership, reliability, or measured workload requires it. Define external and durable internal contracts with Protocol Buffers. Local development and operation must work without Docker or Docker Compose; container packaging may be added for another host.
 
 ## Modules
 
@@ -34,7 +34,7 @@ Prices record clean/dirty convention, accrued coupon, side (`bid`, `ask`, `last`
 
 ## Portfolio ledger and reconciliation
 
-Operations are the accounting source of truth. Position snapshots from the broker are reconciliation evidence. Rebuild quantity, invested cash, received coupons, amortization, fees, and realized P&L from operations, then compare with broker positions and cash.
+Operations are the accounting source of truth. Position snapshots from the broker are reconciliation evidence. Rebuild quantity, invested cash, received coupons, amortization, fees, and realized P&L from operations, then compare with broker positions and cash. Import all available historical operations for each configured ordinary brokerage account with stable event identity, pagination/checkpoints, and source lineage. Where broker history is incomplete, support an owner-supplied historical report or export behind a versioned import adapter; preserve the original file and a reconciliation trail. A report does not silently fill unknown cost basis or override conflicting broker events. Keep account-level and consolidated views, without double-counting transfers between owned accounts.
 
 A snapshot is decision-ready only when:
 
@@ -48,14 +48,14 @@ Differences create a visible incident and block affected recommendations. Correc
 
 ## Provider spike: Phase 0
 
-Before schema implementation, verify against current official provider documentation and a sandbox or read-only account:
+Before relying on a live capability, verify it against current official provider documentation and a read-only account or permitted test source:
 
 1. account, portfolio, position, operation, pending-order, instrument, coupon, offer, amortization, quote, order-book, trading-status, and qualification coverage;
 2. pagination, rate limits, history limits, identifiers, units, clean/dirty prices, and timestamp semantics;
 3. which data requires another licensed source, especially full MOEX universe history, issuer financials, ratings, corporate actions, and reliable historical order books;
 4. terms for storing, deriving, and redistributing data in a multi-user product.
 
-Record the result as an RFC amendment. Connector capability gaps must not be papered over with scraping or inferred values.
+Record the result in `docs/provider-capabilities.md` and amend this RFC if it changes architecture or data contracts. Until credentials and a real account are supplied, use explicitly labeled synthetic fixtures for implementation and tests. Mock success is not provider proof, account reconciliation, market coverage, tax validation, or permission to make a live recommendation. Connector capability gaps must not be papered over with scraping or inferred values.
 
 Issuer research does not depend on issuer-provided APIs. All acquisition methods implement a common contract returning a source locator, retrieval status, publication/effective times when known, content checksum, media type, access method, and immutable artifact reference. Implementations may use an official API/feed, direct permitted download, or a web agent that searches and navigates public pages. Browser automation is a fallback for discovery and retrieval, not a license to bypass authentication, access controls, robots policy, or redistribution terms.
 
@@ -64,6 +64,8 @@ Issuer research does not depend on issuer-provided APIs. All acquisition methods
 Collectors are idempotent and resumable. Provider requests use bounded retries with jitter, rate limiting, checkpoints, and dead-letter records. Analytics consume completed immutable snapshots, never partially updated tables.
 
 Broker tokens use least privilege and a secret manager. Encrypt sensitive data in transit and at rest, redact logs, rotate credentials, and audit secret access. Separate user/account data by tenant before public sharing. Backups need tested restoration, explicit retention, and deletion workflows.
+
+Each run retains an immutable, versioned allowlist of non-secret input and configuration values alongside their hashes. Replay uses this snapshot; credentials and account identifiers are excluded. Migration application must fail on an existing or incompatible schema instead of silently marking a version applied.
 
 ## Acceptance criteria
 
