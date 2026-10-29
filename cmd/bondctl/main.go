@@ -35,7 +35,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan> [-config path] [-json]")
+		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -97,7 +97,7 @@ func run(args []string, logger *slog.Logger) error {
 			return err
 		}
 		if db != nil {
-			if err := analyzeCaptured(ctx, db, logger); err != nil {
+			if err := analyzeCaptured(ctx, db, cfg, logger); err != nil {
 				return err
 			}
 		}
@@ -282,6 +282,33 @@ func run(args []string, logger *slog.Logger) error {
 			}
 		}
 		return nil
+	case "proposals":
+		if db == nil {
+			return errors.New("proposals requires ingestion_backend=postgres")
+		}
+		reader := store.New(db)
+		preview, err := (app.ProposalService{Portfolio: app.PortfolioService{Reader: reader}, Screen: app.ScreenerService{Reader: reader, Config: cfg}, Research: app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview(ctx, *runID)
+		if err != nil {
+			return err
+		}
+		logger.Info("proposal_preview_completed", "capture_run_id", preview.CaptureRunID, "state", preview.State, "gap_count", len(preview.Gaps), "diagnostic_codes", preview.DiagnosticCodes, "input_sha256", preview.InputSHA256, "recommendations_allowed", false)
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(preview)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Capture: %s; proposal state: %s; confidence: %s; scenario: %s\nRationale: %s\nNo order is authorized.\n", preview.CaptureRunID, preview.State, preview.Confidence, preview.ScenarioState, preview.Rationale); err != nil {
+			return err
+		}
+		for _, gap := range preview.Gaps {
+			if _, err := fmt.Fprintln(os.Stdout, "Gap:", gap); err != nil {
+				return err
+			}
+		}
+		for _, alternative := range preview.Alternatives {
+			if _, err := fmt.Fprintf(os.Stdout, "%s: %s — %s\n", alternative.Code, alternative.State, alternative.Rationale); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "issuers", "issuer dossier", "issuer source", "issuer retry-plan":
 		if db == nil {
 			return errors.New("issuer research requires ingestion_backend=postgres")
@@ -406,7 +433,7 @@ func saveSnapshot(ctx context.Context, db *sql.DB, snapshot app.PortfolioSnapsho
 	})
 }
 
-func analyzeCaptured(ctx context.Context, db *sql.DB, logger *slog.Logger) error {
+func analyzeCaptured(ctx context.Context, db *sql.DB, cfg config.Config, logger *slog.Logger) error {
 	snapshot, err := (app.PortfolioService{Reader: store.New(db)}).Summary(ctx, "")
 	if err != nil {
 		return err
@@ -425,6 +452,11 @@ func analyzeCaptured(ctx context.Context, db *sql.DB, logger *slog.Logger) error
 		coverage[dossier.CoverageState]++
 	}
 	logger.Info("synthetic_issuer_research_completed", "capture_run_id", index.CaptureRunID, "issuer_count", len(index.Dossiers), "coverage_states", coverage, "recommendations_allowed", false)
+	preview, err := (app.ProposalService{Portfolio: app.PortfolioService{Reader: store.New(db)}, Screen: app.ScreenerService{Reader: store.New(db), Config: cfg}, Research: app.DossierService{Reader: store.New(db), Evidence: app.NewSyntheticEvidence()}, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview(ctx, snapshot.CaptureRunID)
+	if err != nil {
+		return err
+	}
+	logger.Info("proposal_preview_completed", "capture_run_id", preview.CaptureRunID, "state", preview.State, "gap_count", len(preview.Gaps), "diagnostic_codes", preview.DiagnosticCodes, "input_sha256", preview.InputSHA256, "recommendations_allowed", false)
 	return nil
 }
 
@@ -480,7 +512,7 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 		return err
 	}
 	if db != nil {
-		if err := analyzeCaptured(ctx, db, logger); err != nil {
+		if err := analyzeCaptured(ctx, db, cfg, logger); err != nil {
 			return err
 		}
 	}
@@ -499,6 +531,7 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 			body, artifact, err := research.Source(ctx, runID, issuerRef, artifactID)
 			return body, artifact.MediaType, err
 		}
+		webServer.Proposals = (app.ProposalService{Portfolio: portfolio, Screen: app.ScreenerService{Reader: store.New(db), Config: cfg}, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview
 	}
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: webServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -527,7 +560,7 @@ func schedule(ctx context.Context, cfg config.Config, service *app.Service, db *
 			if _, err := service.Run(ctx, time.Now()); err != nil {
 				logger.Error("scheduled_analysis_failed", "error", err)
 			} else if db != nil {
-				if err := analyzeCaptured(ctx, db, logger); err != nil {
+				if err := analyzeCaptured(ctx, db, cfg, logger); err != nil {
 					logger.Error("scheduled_portfolio_analysis_failed", "error", err)
 				}
 			}

@@ -1,0 +1,143 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// The M5 owner-facing endpoint returns only a blocked research preview. The
+// detailed ProposalSnapshot below reserves a later decision-ready contract.
+message ProposalGatePreview {
+  string state = 1;
+  string capture_run_id = 2;
+  string as_of_utc = 3;
+  string horizon_market_date = 4;
+  bool synthetic = 5;
+  bool recommendations_allowed = 6;
+  bool orders_allowed = 7;
+  string confidence = 8;
+  string rationale = 9;
+  repeated string gaps = 10;
+  repeated string binding_limits = 11;
+  repeated ProposalAlternativePreview alternatives = 12;
+  string scenario_state = 13;
+  repeated int64 scenario_deltas_kopecks = 14;
+  string capture_input_sha256 = 15;
+  string portfolio_input_sha256 = 16;
+  string screen_input_sha256 = 17;
+  repeated string evidence_input_sha256 = 18;
+  string input_sha256 = 19;
+  string engine_version = 20;
+  repeated string diagnostic_codes = 21;
+  string result_sha256 = 22;
+  string portfolio_analysis_as_of_utc = 23;
+}
+
+message ProposalAlternativePreview {
+  string code = 1;
+  string state = 2;
+  string rationale = 3;
+  optional int64 net_kopecks = 4;
+}
+
+// Money is signed integer RUB kopecks unless the field names another currency.
+message ProposalSnapshot {
+  string capture_run_id = 1;
+  string capture_as_of_utc = 2;
+  string decision_as_of_utc = 3;
+  string horizon_market_date = 4;
+  string input_sha256 = 5;
+  string result_sha256 = 6;
+  string scenario_engine_version = 7;
+  string policy_version = 8;
+  string optimizer_version = 9;
+  bool synthetic = 10;
+  bool portfolio_reconciled = 11;
+  bool recommendations_allowed = 12;
+  string state = 13;
+  repeated string abstention_codes = 14;
+  ScenarioAnalysis current_scenarios = 15;
+  ScenarioAnalysis proposed_scenarios = 16;
+  repeated ProposalPolicyCheck policy_checks = 17;
+  repeated ProposalAlternative alternatives = 18;
+  repeated ProposedTradePreview trades = 19;
+  optional int64 objective_delta_kopecks = 20;
+  string objective_convention = 21;
+  string confidence_state = 22;
+  repeated string evidence_refs = 23;
+  string portfolio_analysis_id = 24;
+  string screener_analysis_input_sha256 = 25;
+  string research_input_sha256 = 26;
+}
+
+message ScenarioAnalysis {
+  string engine_version = 1;
+  string as_of_utc = 2;
+  string horizon_utc = 3;
+  bool synthetic = 4;
+  int64 verified_nav_kopecks = 5;
+  int64 base_terminal_gross_kopecks = 6;
+  string value_convention = 7;
+  string largest_corporate_group_ref = 8;
+  repeated ScenarioOutcome outcomes = 9;
+  repeated ScenarioOutcome sensitivities = 10;
+  string caveat = 11;
+}
+
+message ScenarioShock {
+  string code = 1;
+  int64 rate_short_bps = 2;
+  int64 rate_long_bps = 3;
+  int64 corporate_spread_bps = 4;
+  int64 weak_credit_spread_bps = 5;
+  int64 fx_down_bps = 6;
+  int64 liquidity_haircut_bps = 7;
+  int64 liquidity_turnover_bps = 8;
+  string default_group_ref = 9;
+  int64 recovery_bps = 10;
+  bool recovery_after_horizon = 11;
+}
+
+message ScenarioOutcome {
+  ScenarioShock shock = 1;
+  int64 interim_wealth_kopecks = 2;
+  int64 terminal_wealth_kopecks = 3;
+  int64 interim_loss_kopecks = 4;
+  int64 terminal_loss_kopecks = 5;
+  string assumption = 6;
+  int64 terminal_downside_versus_base_kopecks = 7;
+}
+
+message ProposalPolicyCheck {
+  string code = 1;
+  string state = 2;
+  string observed = 3;
+  string limit = 4;
+  string slack = 5;
+  string unit = 6;
+  repeated string evidence_refs = 7;
+}
+
+message ProposalAlternative {
+  string kind = 1; // UNCHANGED, CASH, OFZ, DEPOSIT, or a bond replacement.
+  string state = 2; // PRICED, UNPRICED, or BLOCKED.
+  string instrument_ref = 3;
+  optional int64 net_terminal_wealth_kopecks = 4;
+  optional int64 initial_cash_effect_kopecks = 5;
+  string cost_and_tax_convention = 6;
+  string quote_or_offer_at_utc = 7;
+  repeated string source_refs = 8;
+  repeated string reason_codes = 9;
+}
+
+message ProposedTradePreview {
+  string account_ref = 1;
+  string instrument_ref = 2;
+  string side = 3;
+  int64 lots = 4;
+  int64 limit_price_kopecks_per_bond = 5;
+  int64 estimated_fee_kopecks = 6;
+  int64 estimated_slippage_kopecks = 7;
+  string quote_observed_at_utc = 8;
+  string quote_source_ref = 9;
+  string state = 10; // PREVIEW_ONLY until a later execution RFC.
+}

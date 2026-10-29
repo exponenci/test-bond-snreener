@@ -91,6 +91,8 @@ M3 adds a six-bond **partial synthetic** universe, order-book/liquidity and curv
 
 M4 adds **synthetic, partial** issuer dossiers, source/claim provenance, period-aware credit features, mapping-review gates, and a rights-gated direct-document acquisition boundary. See [M4 issuer dossier operation](docs/m4-issuer-research.md) and [M4 acquisition boundary](docs/m4-acquisition.md). The browser and CLI show hypothetical evidence and explicit gaps; live web discovery, secure retained documents, durable corrections, and no-issuer-API end-to-end research remain open. Recommendations remain disabled.
 
+M5 adds deterministic scenario and single-lot policy engines with isolated, labeled synthetic tests. The owner-facing `bondctl proposals` and `/proposals` views are deliberately **abstaining previews**: the captured accounts are synthetic and unreconciled, scenario inputs and future exit/cost evidence are not decision-ready, and no order is proposed. They show gate failures and unpriced/blocked cash, OFZ, deposit, hold, and replacement alternatives. The full portfolio optimizer, live proposal persistence, shadow evaluation, and actionable proposal gate remain open. See [M5 scenarios and proposal previews](docs/m5-scenarios-and-proposals.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh
