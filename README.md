@@ -89,6 +89,8 @@ M2 adds a capture-pinned synthetic portfolio ledger, fixed-rate RUB cash-flow an
 
 M3 adds a six-bond **partial synthetic** universe, order-book/liquidity and curve facts, a capture-pinned deterministic screen, reason codes, and CLI/browser/CSV views. See [M3 universe and screener operation](docs/m3-universe-and-screening.md). This is research only: it neither proves live market coverage nor enables recommendations.
 
+M4 adds **synthetic, partial** issuer dossiers, source/claim provenance, period-aware credit features, mapping-review gates, and a rights-gated direct-document acquisition boundary. See [M4 issuer dossier operation](docs/m4-issuer-research.md) and [M4 acquisition boundary](docs/m4-acquisition.md). The browser and CLI show hypothetical evidence and explicit gaps; live web discovery, secure retained documents, durable corrections, and no-issuer-API end-to-end research remain open. Recommendations remain disabled.
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

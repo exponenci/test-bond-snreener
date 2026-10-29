@@ -35,10 +35,10 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts> [-config path] [-json]")
+		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan> [-config path] [-json]")
 	}
 	command := args[0]
-	if (command == "portfolio" || command == "bond") && len(args) > 1 {
+	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
 		command += " " + args[1]
 		args = append([]string{command}, args[2:]...)
 	}
@@ -47,6 +47,9 @@ func run(args []string, logger *slog.Logger) error {
 	jsonOutput := flags.Bool("json", false, "print JSON output")
 	runID := flags.String("run-id", "", "completed capture run ID; defaults to latest")
 	isin := flags.String("isin", "", "ISIN for bond analysis")
+	issuerRef := flags.String("issuer-ref", "", "issuer reference for dossier or review plan")
+	artifactID := flags.String("artifact-id", "", "synthetic artifact ID for checksum-verified source view")
+	researchSource := flags.String("source", "", "source label for manual retry plan")
 	statementFile := flags.String("statement-file", "", "synthetic operation CSV for one-time preview")
 	openingFile := flags.String("opening-file", "", "synthetic opening CSV for one-time preview")
 	screenCSV := flags.Bool("csv", false, "export displayed screener rows as CSV")
@@ -279,6 +282,74 @@ func run(args []string, logger *slog.Logger) error {
 			}
 		}
 		return nil
+	case "issuers", "issuer dossier", "issuer source", "issuer retry-plan":
+		if db == nil {
+			return errors.New("issuer research requires ingestion_backend=postgres")
+		}
+		research := app.DossierService{Reader: store.New(db), Evidence: app.NewSyntheticEvidence()}
+		if command == "issuers" {
+			index, err := research.Index(ctx, *runID)
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(index)
+			}
+			if _, err := fmt.Fprintf(os.Stdout, "Capture: %s; synthetic issuers: %d; recommendations: disabled\n", index.CaptureRunID, len(index.Dossiers)); err != nil {
+				return err
+			}
+			for _, d := range index.Dossiers {
+				if _, err := fmt.Fprintf(os.Stdout, "%s %s: %s; gaps %d, conflicts %d\n", d.IssuerRef, d.DisplayName, d.CoverageState, len(d.Gaps), len(d.Conflicts)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if command == "issuer retry-plan" {
+			plan, err := app.RetryPlan(*issuerRef, *researchSource)
+			if err != nil {
+				return err
+			}
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(map[string]string{"state": "PREVIEW_ONLY", "plan": plan})
+			}
+			_, err = fmt.Fprintln(os.Stdout, "Preview only:", plan)
+			return err
+		}
+		if command == "issuer source" {
+			body, _, err := research.Source(ctx, *runID, *issuerRef, *artifactID)
+			if err != nil {
+				return err
+			}
+			_, err = os.Stdout.Write(body)
+			return err
+		}
+		d, err := research.Dossier(ctx, *runID, *issuerRef)
+		if err != nil {
+			return err
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(d)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Issuer: %s (%s)\nCapture: %s at %s\nCoverage: %s\nRecommendations: disabled\n", d.DisplayName, d.IssuerRef, d.CaptureRunID, d.AsOf.Format(time.RFC3339), d.CoverageState); err != nil {
+			return err
+		}
+		for _, gap := range d.Gaps {
+			if _, err := fmt.Fprintln(os.Stdout, "Gap:", gap); err != nil {
+				return err
+			}
+		}
+		for _, conflict := range d.Conflicts {
+			if _, err := fmt.Fprintln(os.Stdout, "Conflict:", conflict); err != nil {
+				return err
+			}
+		}
+		for _, feature := range d.Scorecard.Features {
+			if _, err := fmt.Fprintf(os.Stdout, "%s %s: %s\n", feature.PeriodEnd.Format("2006-01-02"), feature.Code, feature.State); err != nil {
+				return err
+			}
+		}
+		return nil
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
@@ -345,6 +416,15 @@ func analyzeCaptured(ctx context.Context, db *sql.DB, logger *slog.Logger) error
 		return err
 	}
 	logger.Info("portfolio_analysis_completed", "capture_run_id", snapshot.CaptureRunID, "analysis_id", id, "reconciled", snapshot.Report.Reconciled, "incident_count", len(snapshot.Report.Incidents), "recommendations_allowed", false)
+	index, err := (app.DossierService{Reader: store.New(db), Evidence: app.NewSyntheticEvidence()}).Index(ctx, snapshot.CaptureRunID)
+	if err != nil {
+		return err
+	}
+	coverage := make(map[string]int)
+	for _, dossier := range index.Dossiers {
+		coverage[dossier.CoverageState]++
+	}
+	logger.Info("synthetic_issuer_research_completed", "capture_run_id", index.CaptureRunID, "issuer_count", len(index.Dossiers), "coverage_states", coverage, "recommendations_allowed", false)
 	return nil
 }
 
@@ -412,6 +492,13 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 		webServer.PortfolioSummary = portfolio.Summary
 		webServer.BondAnalyze = portfolio.AnalyzeBond
 		webServer.Screen = (app.ScreenerService{Reader: store.New(db), Config: cfg}).Screen
+		research := app.DossierService{Reader: store.New(db), Evidence: app.NewSyntheticEvidence()}
+		webServer.DossierIndex = research.Index
+		webServer.Dossier = research.Dossier
+		webServer.DossierSource = func(ctx context.Context, runID, issuerRef, artifactID string) ([]byte, string, error) {
+			body, artifact, err := research.Source(ctx, runID, issuerRef, artifactID)
+			return body, artifact.MediaType, err
+		}
 	}
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: webServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
