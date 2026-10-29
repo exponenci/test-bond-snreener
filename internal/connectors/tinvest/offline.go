@@ -41,6 +41,10 @@ var (
 	ErrUnsafeData  = errors.New("offline T-Invest probe received incomplete or unsafe data")
 )
 
+type httpStatusError struct{ code int }
+
+func (e httpStatusError) Error() string { return fmt.Sprintf("provider HTTP status %d", e.code) }
+
 type RawPage struct {
 	Method         string    `json:"method"`
 	RequestSHA256  string    `json:"request_sha256"`
@@ -107,7 +111,7 @@ func (p *Probe) post(ctx context.Context, path, accountID, cursor string, body a
 		return RawPage{}, ErrRateLimited
 	}
 	if resp.StatusCode != http.StatusOK {
-		return RawPage{}, fmt.Errorf("offline provider status %d", resp.StatusCode)
+		return RawPage{}, httpStatusError{resp.StatusCode}
 	}
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		return RawPage{}, ErrUnsafeData

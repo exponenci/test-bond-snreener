@@ -184,6 +184,8 @@ Exit criteria: isolation tests pass, deletion is verified, legal/data rights are
 
 M1f adds a separate guarded, loopback-only synthetic T-Invest coverage probe for three invented ordinary accounts and bounded BASE/ALL inventory plus one detailed bond. Its versioned in-memory hash manifest and sanitized CLI/browser counts validate fixture source presence and correction visibility only; `COVERAGE_UNKNOWN` and `DecisionReady=false` remain. No live account roster, owner eligibility, historical ledger, checkpoint/resume, decision-grade fact, or order path is added. See [M1f capture coverage](m1f-capture-coverage.md).
 
+M1g builds a separate, disabled authenticated read-transport contract for the official T-Invest HTTPS REST origin. Fake transport/token tests exercise bounded collection and redacted coverage without opening a live route or persisting owner bytes. Real-token default-field interoperability, full roster/history, token scope, observed GetUserTariff and rate limits, rights, encrypted retention, and point-in-time publication policy remain promotion gates. See [M1g adapter operation](m1g-readonly-adapter.md).
+
 Every milestone includes schema migrations, fixtures, metrics, structured/redacted logs, provenance, operator documentation, and failure-mode tests. Maintain an assumption register and architecture decision log. Benchmark before adding caches, services, streaming, or specialized databases.
 
 ## Explicitly deferred

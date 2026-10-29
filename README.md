@@ -115,6 +115,8 @@ M1e adds an **ephemeral synthetic research bridge** across those account, bond a
 
 M1f adds an explicitly guarded **synthetic coverage probe** for three invented ordinary accounts and bounded BASE/ALL bond inventory with one detailed issue. Run `go run ./cmd/bondctl coverage-probe -synthetic-fixture -json` in native mock mode, or visit `/coverage-probe?synthetic_fixture=1` and `/api/coverage-probe?synthetic_fixture=1`. The output is sanitized counts, gaps, and a hash of an in-memory raw-source manifest; it remains `COVERAGE_UNKNOWN`, does not establish all owner accounts or eligibility, and is never decision-ready. See [M1f capture coverage](docs/m1f-capture-coverage.md).
 
+M1g adds a separate **disabled authenticated read transport** for the documented T-Invest REST methods, exercised only through fake HTTP/token tests. It has a pinned HTTPS origin, no order methods, no CLI/browser live invocation, and no owner-data persistence. Any future bounded coverage result still remains `COVERAGE_UNKNOWN` and non-decision-grade. Real response defaults, token scope, history, quotas and rights require verification before enabling it. See [M1g read-only adapter](docs/m1g-readonly-adapter.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

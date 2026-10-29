@@ -159,13 +159,26 @@ func pageResource(method string) string {
 }
 
 func summarize(accounts tinvest.Snapshot, bond tinvest.BondMarketSnapshot, expectedAccounts int) (Summary, error) {
-	if !accounts.IntegrityOK() || !bond.IntegrityOK() || accounts.SchemaVersion != tinvest.SchemaVersion || bond.SchemaVersion != tinvest.BondMarketSchemaVersion || accounts.Mode != "OFFLINE_LOOPBACK_CONTRACT_PROBE" || bond.Mode != "OFFLINE_LOOPBACK_BOND_MARKET_PROBE" || accounts.DecisionReady || bond.DecisionReady || !accounts.AsOf.Equal(bond.AsOf) || len(accounts.Accounts) != expectedAccounts || bond.Bond.UID != bond.SelectedUID || bond.Bond.UID == "" || bond.Bond.Lot <= 0 || len(bond.BaseUIDs) != bond.BaseCount || len(bond.AllUIDs) != bond.AllCount || len(bond.RawPages) != 8 {
+	return summarizeWithMode(accounts, bond, expectedAccounts, Mode)
+}
+
+// summarizeReadOnly runs only after the caller has verified the roster.
+func summarizeReadOnly(accounts tinvest.Snapshot, bond tinvest.BondMarketSnapshot, expectedAccounts int) (Summary, error) {
+	return summarizeWithMode(accounts, bond, expectedAccounts, tinvest.ReadOnlyContractMode)
+}
+
+func summarizeWithMode(accounts tinvest.Snapshot, bond tinvest.BondMarketSnapshot, expectedAccounts int, outputMode string) (Summary, error) {
+	validMode := outputMode == Mode && accounts.Mode == "OFFLINE_LOOPBACK_CONTRACT_PROBE" && bond.Mode == "OFFLINE_LOOPBACK_BOND_MARKET_PROBE" || outputMode == tinvest.ReadOnlyContractMode && accounts.Mode == tinvest.ReadOnlyContractMode && bond.Mode == tinvest.ReadOnlyContractMode
+	if !validMode || !accounts.IntegrityOK() || !bond.IntegrityOK() || accounts.SchemaVersion != tinvest.SchemaVersion || bond.SchemaVersion != tinvest.BondMarketSchemaVersion || accounts.DecisionReady || bond.DecisionReady || !accounts.AsOf.Equal(bond.AsOf) || len(accounts.Accounts) != expectedAccounts || bond.Bond.UID != bond.SelectedUID || bond.Bond.UID == "" || bond.Bond.Lot <= 0 || len(bond.BaseUIDs) != bond.BaseCount || len(bond.AllUIDs) != bond.AllCount || len(bond.RawPages) != 8 {
 		return Summary{}, ErrIncomplete
 	}
 	scopes := make(map[string]string, len(accounts.Accounts))
 	ids := make([]string, 0, len(accounts.Accounts))
 	for _, state := range accounts.Accounts {
 		if state.Account.ID == "" || state.Account.Type != "ACCOUNT_TYPE_TINKOFF" || state.Account.Status != "ACCOUNT_STATUS_OPEN" || (state.Account.AccessLevel != "ACCOUNT_ACCESS_LEVEL_READ_ONLY" && state.Account.AccessLevel != "ACCOUNT_ACCESS_LEVEL_FULL_ACCESS") {
+			return Summary{}, ErrIncomplete
+		}
+		if outputMode == tinvest.ReadOnlyContractMode && state.Account.AccessLevel != "ACCOUNT_ACCESS_LEVEL_READ_ONLY" {
 			return Summary{}, ErrIncomplete
 		}
 		if _, ok := scopes[state.Account.ID]; ok {
@@ -177,8 +190,13 @@ func summarize(accounts tinvest.Snapshot, bond tinvest.BondMarketSnapshot, expec
 	for i, id := range ids {
 		scopes[id] = fmt.Sprintf("account-%d", i+1)
 	}
-	s := Summary{SchemaVersion: Version, Mode: Mode, State: "COVERAGE_UNKNOWN", AsOf: accounts.AsOf.UTC(), BoundedCollectionComplete: true, AccountCount: len(ids), BaseBondCount: bond.BaseCount, AllBondCount: bond.AllCount, DetailedBondCount: 1, CouponObservationCount: len(bond.Coupons), BondEventCount: len(bond.Events), AccruedObservationCount: len(bond.Accrued), PublicationQuality: "UNKNOWN_RETRIEVAL_ONLY", PositionQuantityUnit: "PIECES", OrderQuantityUnit: "LOTS", BondQuoteUnit: "PERCENT_CURRENT_NOMINAL_PER_PIECE", CashUnit: "SOURCE_CURRENCY_INTEGER_KOPECKS"}
+	s := Summary{SchemaVersion: Version, Mode: outputMode, State: "COVERAGE_UNKNOWN", AsOf: accounts.AsOf.UTC(), BoundedCollectionComplete: true, AccountCount: len(ids), BaseBondCount: bond.BaseCount, AllBondCount: bond.AllCount, DetailedBondCount: 1, CouponObservationCount: len(bond.Coupons), BondEventCount: len(bond.Events), AccruedObservationCount: len(bond.Accrued), PublicationQuality: "UNKNOWN_RETRIEVAL_ONLY", PositionQuantityUnit: "PIECES", OrderQuantityUnit: "LOTS", BondQuoteUnit: "PERCENT_CURRENT_NOMINAL_PER_PIECE", CashUnit: "SOURCE_CURRENCY_INTEGER_KOPECKS"}
 	gapSet := map[string]bool{"SYNTHETIC_ONLY": true, "TOKEN_SCOPED_ACCOUNT_ROSTER_NOT_ALL_OWNER_ACCOUNTS": true, "OPEN_ACCOUNT_ROSTER_ONLY_CLOSED_HISTORY_UNKNOWN": true, "ALL_BASE_NOT_OWNER_ELIGIBILITY": true, "ALL_NOT_COMPLETE_MOEX_HISTORY": true, "ONLY_ONE_SELECTED_BOND_DETAILED": true, "UNKNOWN_PROVIDER_PUBLICATION_TIME": true, "NON_ATOMIC_MULTI_ACCOUNT_SNAPSHOT": true, "NO_COMPLETE_HISTORY_OR_CORRECTION_KEY": true, "NO_LEDGER_RECONCILIATION": true, "NO_CHECKPOINT_RESUME_FULL_CYCLE_RESTART_ONLY": true}
+	if outputMode != Mode {
+		delete(gapSet, "SYNTHETIC_ONLY")
+		gapSet["LIVE_CONTRACT_UNVERIFIED"] = true
+		gapSet["CREDENTIAL_SCOPE_UNVERIFIED"] = true
+	}
 	for _, g := range accounts.Gaps {
 		gapSet[g] = true
 	}
@@ -345,7 +363,7 @@ func summarize(accounts tinvest.Snapshot, bond tinvest.BondMarketSnapshot, expec
 		}
 		return entries[i].Resource < entries[j].Resource
 	})
-	m := manifest{Version: Version, Mode: Mode, AsOf: s.AsOf, Sources: entries, AccountCount: len(ids), BaseUIDSHA256: hashUIDs(bond.BaseUIDs), AllUIDSHA256: hashUIDs(bond.AllUIDs), SelectedUIDSHA256: digest([]byte(bond.SelectedUID))}
+	m := manifest{Version: Version, Mode: outputMode, AsOf: s.AsOf, Sources: entries, AccountCount: len(ids), BaseUIDSHA256: hashUIDs(bond.BaseUIDs), AllUIDSHA256: hashUIDs(bond.AllUIDs), SelectedUIDSHA256: digest([]byte(bond.SelectedUID))}
 	encoded, _ := json.Marshal(m)
 	s.ManifestSHA256 = digest(encoded)
 	for gap := range gapSet {
