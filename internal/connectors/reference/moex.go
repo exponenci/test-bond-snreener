@@ -25,6 +25,7 @@ type MOEXSnapshot struct {
 	TableSchemaSHA256 string           `json:"table_schema_sha256"`
 	DecisionReady     bool             `json:"decision_ready"`
 	Gaps              []string         `json:"gaps"`
+	seal              string
 }
 
 type moexPage struct {
@@ -192,6 +193,7 @@ func (p *Probe) CollectMOEXListing(ctx context.Context, asOf time.Time, maxAge t
 				}
 				return s.Rows[i].SECID < s.Rows[j].SECID
 			})
+			s.seal = snapshotSeal(s)
 			return s, nil
 		}
 	}

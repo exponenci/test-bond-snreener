@@ -121,5 +121,6 @@ func (p *Probe) Collect(ctx context.Context, asOf time.Time, maxAge time.Duratio
 			}
 		}
 	}
+	snapshot.seal = snapshotSeal(snapshot)
 	return snapshot, nil
 }

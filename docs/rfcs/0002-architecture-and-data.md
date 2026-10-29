@@ -103,6 +103,10 @@ An isolated `internal/connectors/reference` package adds a versioned in-memory *
 
 MOEX's current ISS notice requires an agreement for profit-related use; accessible or delayed pages do not confer decision-use or redistribution rights. Authentication, subscription and schema/columns verification are later gates. The CBR table is a published benchmark shape, not a validated investable OFZ curve or trading calendar. No migration, protobuf contract, CLI/browser route, live credentials, endpoint or recommendation changes are implied. See [M1d contract notes](../m1d-reference-coverage.md).
 
+## M1e retrieval-only research seam (2026-10-29)
+
+The offline M1b/c/d probes do not supply verified provider publication timestamps. Their effective/event dates and local retrieval times must never be substituted for `canonical_facts.published_at`. M1e therefore leaves the decision-grade PostgreSQL and `store.Fact` contracts unchanged and adds only an ephemeral, synthetic `internal/bridge` research projection. Its observations have unknown publication, per-source retrieval availability, raw-response hashes, an in-process parser-output integrity seal, and a permanent `DecisionReady=false`. The seal is not provider authentication. `AvailableAt` is retrieval-time inspection, not a historical backtest or occurrence query; corrections remain separate. It never feeds the owner capture, ledger, CLI/browser, recommendations or orders. No raw brokerage payload is persisted by this seam; live use requires verified publication semantics or an explicitly reviewed unknown-publication policy, encrypted retention, source rights, complete account reconciliation, and a new promotion decision. See [M1e bridge contract](../m1e-temporal-bridge.md).
+
 ## Acceptance criteria
 
 - Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.

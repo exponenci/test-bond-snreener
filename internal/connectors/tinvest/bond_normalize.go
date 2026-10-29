@@ -126,6 +126,7 @@ type BondMarketSnapshot struct {
 	RawPages      []RawPage         `json:"raw_pages"`
 	DecisionReady bool              `json:"decision_ready"`
 	Gaps          []string          `json:"gaps"`
+	seal          string
 }
 
 func parseQuote(raw json.RawMessage) (int64, error) {

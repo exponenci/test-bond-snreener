@@ -35,6 +35,7 @@ type CurveSeries struct {
 	Observations  []CurveObservation `json:"observations"`
 	DecisionReady bool               `json:"decision_ready"`
 	Gaps          []string           `json:"gaps"`
+	seal          string
 }
 
 func parsePercentToBPS(s string) (int64, error) {
@@ -133,6 +134,7 @@ func NormalizeCBRTableFixtures(rawRows [][]byte, retrievals []time.Time, asOf ti
 		seen[observation.EffectiveMarketDate] = observation.SourceExcerptSHA256
 		s.Observations = append(s.Observations, observation)
 	}
+	s.seal = snapshotSeal(s)
 	return s, nil
 }
 

@@ -86,6 +86,7 @@ type Snapshot struct {
 	RawPages        []RawPage      `json:"raw_pages"`
 	DecisionReady   bool           `json:"decision_ready"`
 	Gaps            []string       `json:"gaps"`
+	seal            string
 }
 
 func parseInt(raw json.RawMessage) (int64, error) {

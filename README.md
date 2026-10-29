@@ -109,6 +109,8 @@ M1c adds a separate **offline-only, one-bond** T-Invest REST contract probe for 
 
 M1d adds separate **offline-only MOEX/CBR reference fixtures**: bounded ISS listing pagination and identifier checks, plus exact basis-point normalization of a manually transcribed CBR 12-tenor curve row. MOEX's authenticated schema and profit-use rights are unresolved, the CBR fixture is not a SOAP/HTML adapter, and neither output is decision-ready or wired to the owner workflow. See [M1d reference coverage contracts](docs/m1d-reference-coverage.md).
 
+M1e adds an **ephemeral synthetic research bridge** across those account, bond and reference fixture contracts. Unknown provider publication time stays unknown: no observation enters the decision-grade canonical store or historical backtests, and no raw account payload is persisted. Exact-unit and retrieval-time checks surface data gaps without enabling owner actions. See [M1e temporal bridge](docs/m1e-temporal-bridge.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

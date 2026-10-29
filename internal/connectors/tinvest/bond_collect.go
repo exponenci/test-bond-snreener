@@ -116,6 +116,7 @@ func (p *Probe) CollectBondMarket(ctx context.Context, uid string, asOf, from, t
 		return BondMarketSnapshot{}, err
 	}
 	s.priceIndicative(maxAge)
+	s.seal = snapshotSeal(s)
 	return s, nil
 }
 
