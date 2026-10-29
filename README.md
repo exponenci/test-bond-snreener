@@ -119,6 +119,8 @@ M1g adds a separate **disabled authenticated read transport** for the documented
 
 M1h extends that unactivated adapter with a mock-backed capability observation for token-visible `GetAccounts(ALL)`, user-level `GetInfo`, and observed `GetUserTariff` unary limits. It compares an explicitly supplied open/closed ordinary roster in memory and returns only sanitized counts, source hashes/times, and gaps. A matching roster does not prove all owner accounts, closed-account history, per-bond eligibility, or stable quotas. It does not enter CLI/browser owner analysis, canonical/PG storage, proposals or orders; decisions remain disabled. See [M1h account capabilities](docs/m1h-account-capabilities.md).
 
+M1i adds an unactivated, mock-only full-body `Bonds(BASE/ALL)` inventory contract with a separate 32 MiB per-response cap, bounded streaming JSON parsing, UID/subset and ambiguous-secondary-ID checks, and redacted counts/hashes/times. It cannot prove the provider or MOEX universe complete, nor owner eligibility; `COVERAGE_UNKNOWN` and `DecisionReady=false` remain. It has no live owner route or persistence. See [M1i universe contract](docs/m1i-universe-contract.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

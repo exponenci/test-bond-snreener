@@ -190,6 +190,8 @@ M1g builds a separate, disabled authenticated read-transport contract for the of
 
 M1h adds an in-memory, fake-transport capability envelope for `GetAccounts(ALL)`, `GetInfo` and `GetUserTariff` with one pinned credential per cycle, explicit open/closed roster comparison, exact quota-field parsing, source hashes/times and sanitized diagnostics. Token visibility does not establish every owner account or complete closed-account history; user qualification/test access cannot establish per-bond eligibility, and observed quotas are not a safe pacing policy. Omitted defaults fail closed until live response behavior is verified. No owner CLI/browser route, canonical/PG publication, recommendation or order path is added. See [M1h operation](m1h-account-capabilities.md).
 
+M1i adds a separate unactivated fake-transport `Bonds(BASE/ALL)` inventory contract: up to 32 MiB and 100,000 rows per full response, no invented pagination, strict duplicate-key/UID and subset validation, per-response retrieval/hash lineage and redacted count/ambiguity diagnostics. The ordinary 4 MiB path and one-bond aggregate guard remain unchanged. A parsed pair of responses is not proof of full provider/MOEX coverage or owner access; `COVERAGE_UNKNOWN` and decision abstention remain. Actual catalog size, source/default behavior, quota/rights and account eligibility need independent live verification before promotion. See [M1i operation](m1i-universe-contract.md).
+
 Every milestone includes schema migrations, fixtures, metrics, structured/redacted logs, provenance, operator documentation, and failure-mode tests. Maintain an assumption register and architecture decision log. Benchmark before adding caches, services, streaming, or specialized databases.
 
 ## Explicitly deferred

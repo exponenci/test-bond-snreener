@@ -90,6 +90,13 @@ func NewOfflineProbe(baseURL string, optIn bool, clock func() time.Time) (*Probe
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 func (p *Probe) post(ctx context.Context, path, accountID, cursor string, body any) (RawPage, error) {
+	return p.postLimited(ctx, path, accountID, cursor, body, maxResponseBytes)
+}
+
+func (p *Probe) postLimited(ctx context.Context, path, accountID, cursor string, body any, limit int) (RawPage, error) {
+	if limit <= 0 || limit > 32<<20 || (limit > maxResponseBytes && path != bondsPath) {
+		return RawPage{}, ErrUnsafeData
+	}
 	switch path {
 	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
 	default:
@@ -118,9 +125,9 @@ func (p *Probe) post(ctx context.Context, path, accountID, cursor string, body a
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		return RawPage{}, ErrUnsafeData
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	if err != nil || len(raw) == 0 || len(raw) > maxResponseBytes {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil || len(raw) == 0 || len(raw) > limit {
 		return RawPage{}, ErrUnsafeData
 	}
-	return RawPage{Method: path, RequestSHA256: digest(requestBytes), ResponseSHA256: digest(raw), RetrievedAt: p.clock().UTC(), AccountID: accountID, Cursor: cursor, raw: append([]byte(nil), raw...)}, nil
+	return RawPage{Method: path, RequestSHA256: digest(requestBytes), ResponseSHA256: digest(raw), RetrievedAt: p.clock().UTC(), AccountID: accountID, Cursor: cursor, raw: raw}, nil
 }
