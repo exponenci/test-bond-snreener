@@ -46,6 +46,8 @@ A snapshot is decision-ready only when:
 
 Differences create a visible incident and block affected recommendations. Corrections append records; they do not rewrite raw history.
 
+The fixed-rate accounting baseline pins one completed capture run and hashes its selected canonical fact IDs. Synthetic owner-report previews add exact-file hashes and retrieval time. A later report cannot become evidence available at the earlier capture time. Persisted synthetic portfolio analyses are append-only; live owner-report bytes require an encrypted retention design before ingestion.
+
 ## Provider spike: Phase 0
 
 Before relying on a live capability, verify it against current official provider documentation and a read-only account or permitted test source:

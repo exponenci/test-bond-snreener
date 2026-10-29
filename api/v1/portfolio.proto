@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// All monetary values use signed integer kopecks.
+message PortfolioAnalysis {
+  string capture_run_id = 1;
+  string capture_as_of_utc = 2;
+  string analysis_as_of_utc = 3;
+  string fact_set_sha256 = 4;
+  string input_sha256 = 5;
+  string engine_version = 6;
+  bool synthetic = 7;
+  bool reconciled = 8;
+  bool recommendations_allowed = 9;
+  repeated AccountLedger accounts = 10;
+  repeated ReconciliationIncident incidents = 11;
+  optional int64 consolidated_cash_kopecks = 12;
+  string statement_sha256 = 13;
+  string opening_sha256 = 14;
+  bool import_preview = 15;
+  bool historical_replay = 16;
+  string freshness_warning = 17;
+}
+
+message AccountLedger {
+  string account_ref = 1;
+  optional int64 calculated_cash_kopecks = 2;
+  optional int64 broker_cash_kopecks = 3;
+  bool reconciled = 4;
+  repeated BondPosition positions = 5;
+  int64 actual_fees_kopecks = 6;
+  int64 actual_taxes_kopecks = 7;
+}
+
+message BondPosition {
+  string instrument_ref = 1;
+  optional int64 units = 2;
+  optional int64 blocked_units = 3;
+  optional int64 available_units = 4;
+  optional int64 cost_basis_kopecks = 5;
+  optional int64 broker_units = 6;
+}
+
+message ReconciliationIncident {
+  string code = 1;
+  string account_ref = 2;
+  string instrument_ref = 3;
+  string event_ref = 4;
+  string detail = 5;
+}
+
+message BondAnalysis {
+  string capture_run_id = 1;
+  string isin = 2;
+  string state = 3;
+  string reason = 4;
+  string engine_version = 5;
+  string fact_set_sha256 = 6;
+  optional int64 clean_price_kopecks = 7;
+  optional int64 dirty_price_kopecks = 8;
+  optional int64 accrued_kopecks = 9;
+  optional string ytm_decimal = 10;
+  optional string ytw_decimal = 11;
+  optional string macaulay_years = 12;
+  optional string modified_years = 13;
+  optional string convexity_years_squared = 14;
+  repeated BondCashFlow buyer_future_flows = 15;
+  string trade_date = 16;
+  string settlement_date = 17;
+  string yield_method = 18;
+  repeated BondCashFlow contractual_flows = 19;
+  repeated string excluded_from_buyer = 20;
+}
+
+message BondCashFlow {
+  string event_id = 1;
+  string component = 2;
+  string contractual_date = 3;
+  string payment_date = 4;
+  int64 amount_kopecks = 5;
+}

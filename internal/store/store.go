@@ -109,6 +109,23 @@ type CycleSummary struct {
 	DecisionReady          bool       `json:"decision_ready"`
 }
 
+type CaptureRecord struct {
+	Cycle         CycleSummary
+	InputSHA256   string
+	EngineVersion string
+	ConfigSHA256  string
+}
+
+type PortfolioAnalysisRecord struct {
+	CaptureRunID  string
+	AnalysisAsOf  time.Time
+	EngineVersion string
+	FactSetSHA256 string
+	InputSHA256   string
+	ResultJSON    []byte
+	Synthetic     bool
+}
+
 type CycleStatus struct {
 	Latest              CycleSummary  `json:"latest"`
 	LastComplete        *CycleSummary `json:"last_complete,omitempty"`
@@ -432,6 +449,49 @@ func (s *Store) LatestStatus(ctx context.Context) (CycleStatus, error) {
 		return out, err
 	}
 	return out, nil
+}
+
+// Capture returns one immutable completed cycle for analysis pinning.
+func (s *Store) Capture(ctx context.Context, runID string) (CaptureRecord, error) {
+	if runID == "" {
+		return CaptureRecord{}, errors.New("capture run ID required")
+	}
+	var out CaptureRecord
+	err := s.DB.QueryRowContext(ctx, `SELECT `+summaryColumns+`,input_sha256,engine_version,config_sha256
+		FROM capture_cycles WHERE run_id=$1`, runID).Scan(
+		&out.Cycle.RunID, &out.Cycle.Mode, &out.Cycle.State, &out.Cycle.FailureCode,
+		&out.Cycle.AsOf, &out.Cycle.StartedAt, &out.Cycle.CompletedAt,
+		&out.Cycle.RecommendationsAllowed, &out.Cycle.DecisionReady,
+		&out.InputSHA256, &out.EngineVersion, &out.ConfigSHA256)
+	if err != nil {
+		return CaptureRecord{}, err
+	}
+	if out.Cycle.State != "MOCK_ONLY" && out.Cycle.State != "CAPTURED" {
+		return CaptureRecord{}, errors.New("capture is not complete")
+	}
+	return out, nil
+}
+
+func (s *Store) SavePortfolioAnalysis(ctx context.Context, record PortfolioAnalysisRecord) (string, error) {
+	if record.CaptureRunID == "" || record.EngineVersion == "" || record.AnalysisAsOf.IsZero() || !record.Synthetic || !validHash(record.FactSetSHA256) || !validHash(record.InputSHA256) || !json.Valid(record.ResultJSON) {
+		return "", errors.New("invalid synthetic portfolio analysis")
+	}
+	resultHash := digest(record.ResultJSON)
+	id := digest([]byte(record.CaptureRunID + "\x00" + record.InputSHA256 + "\x00" + record.EngineVersion))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO portfolio_analyses
+		(analysis_id,capture_run_id,analysis_as_of,engine_version,fact_set_sha256,input_sha256,result_sha256,result_json,is_synthetic)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,true) ON CONFLICT (analysis_id) DO NOTHING`, id, record.CaptureRunID, record.AnalysisAsOf.UTC(), record.EngineVersion, record.FactSetSHA256, record.InputSHA256, resultHash, record.ResultJSON)
+	if err != nil {
+		return "", err
+	}
+	var existing string
+	if err := s.DB.QueryRowContext(ctx, `SELECT result_sha256 FROM portfolio_analyses WHERE analysis_id=$1`, id).Scan(&existing); err != nil {
+		return "", err
+	}
+	if existing != resultHash {
+		return "", errors.New("analysis ID already has different result")
+	}
+	return id, nil
 }
 
 func scanFacts(rows *sql.Rows) ([]Fact, error) {

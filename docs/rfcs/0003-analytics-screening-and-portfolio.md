@@ -9,6 +9,8 @@ Generate contractual cash flows from bond terms, calendars, coupon formulas, amo
 
 Calculate dirty price, accrued interest, YTM, yield to each material offer, yield to worst, Macaulay/modified duration, convexity, and cash-flow schedule. Root finding must have explicit bounds and failure states. For callable/puttable or uncertain cash flows, do not present a single YTM as certain.
 
+The initial fixed-rate implementation quotes annual effective ACT/365 discounted-cash-flow yield and declares the convention with the result. Coupon accrual follows explicit issue day count and component rounding; source coupon amounts are checked rather than silently replaced. Buyer entitlement excludes coupons after their contractual or ex-date even when a holiday delays payment. The first adverse YTW path takes maturity and full-principal issuer calls; holder puts remain separately reported optional scenarios. Offer cash price may differ from extinguished principal. Partial-principal redemptions remain unsupported until surviving flows are modeled. Engine yields may differ from broker/MOEX display and require comparison before live use.
+
 Historical total P&L equals current liquidation value plus received cash flows minus invested cash flows, fees, and modeled taxes. Report money-weighted XIRR for investor experience and time-weighted return for strategy comparison, with external-flow classification and undefined/error states made explicit. Decision return uses the current executable liquidation or acquisition price and future scenarios; it does not anchor on average purchase price.
 
 ## Curve and relative value

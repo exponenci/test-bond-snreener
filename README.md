@@ -85,6 +85,8 @@ The M0 command and browser scaffold runs with labeled synthetic data. It does no
 
 M1 adds optional PostgreSQL-backed synthetic capture with immutable raw pages, point-in-time canonical facts, replay, and all-account cycle status. See [M1 ingestion and local operation](docs/m1-ingestion.md). Capture completeness does not imply a reconciled or decision-ready portfolio; recommendations remain disabled.
 
+M2 adds a capture-pinned synthetic portfolio ledger, fixed-rate RUB cash-flow and yield engine, account-report preview adapters, and matching CLI/browser portfolio views. See [M2 ledger and bond-math operation](docs/m2-ledger-and-bond-math.md). The M1 fixture intentionally remains unreconciled and its bond lacks complete redemption terms; no recommendation is enabled.
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh
