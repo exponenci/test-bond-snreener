@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -20,22 +21,32 @@ func nativeCLI(t *testing.T, args ...string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer r.Close()
 	old := os.Stdout
 	os.Stdout = w
 	defer func() { os.Stdout = old }()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	type readResult struct {
+		body []byte
+		err  error
+	}
+	readDone := make(chan readResult, 1)
+	go func() {
+		body, err := io.ReadAll(r)
+		readDone <- readResult{body, err}
+	}()
 	callErr := run(args, logger)
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	body, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
+	read := <-readDone
+	if read.err != nil {
+		t.Fatal(read.err)
 	}
 	if callErr != nil {
 		t.Fatalf("%v: %v", args, callErr)
 	}
-	return body
+	return read.body
 }
 
 func TestNativeCLIAnalyzeThenInspectPinnedRun(t *testing.T) {
@@ -59,15 +70,40 @@ func TestNativeCLIAnalyzeThenInspectPinnedRun(t *testing.T) {
 	if err := json.Unmarshal(nativeCLI(t, "portfolio", "summary", "-config", path, "-run-id", manifest.CaptureRunID, "-json"), &portfolio); err != nil {
 		t.Fatal(err)
 	}
-	if portfolio.CaptureRunID != manifest.CaptureRunID || !portfolio.Synthetic || portfolio.RecommendationsAllowed {
+	if portfolio.CaptureRunID != manifest.CaptureRunID || portfolio.AnalysisInputSHA256 != manifest.PortfolioInputSHA256 || !portfolio.ImportPreview || portfolio.ReportRetrievedAt == nil || portfolio.Report.Reconciled || !portfolio.Synthetic || portfolio.RecommendationsAllowed {
 		t.Fatalf("wrong pinned portfolio: %+v", portfolio)
+	}
+	var archivedPortfolio app.PortfolioSnapshot
+	if _, err := workflow.PinnedStage(cfg.StatePath, manifest.RunID, "PORTFOLIO", &archivedPortfolio); err != nil || !reflect.DeepEqual(portfolio, archivedPortfolio) {
+		t.Fatalf("ordinary portfolio differs from archived stage: %v", err)
+	}
+	var screen app.ScreenerSnapshot
+	if err := json.Unmarshal(nativeCLI(t, "screener", "-config", path, "-run-id", manifest.CaptureRunID, "-json"), &screen); err != nil {
+		t.Fatal(err)
+	}
+	if screen.AnalysisInputSHA256 != manifest.ScreenInputSHA256 || screen.AssumptionState != "FROZEN_RUN_CONFIG_ARCHIVED_STAGE" {
+		t.Fatalf("screen was not frozen: %+v", screen)
+	}
+	var archivedScreen app.ScreenerSnapshot
+	if _, err := workflow.PinnedStage(cfg.StatePath, manifest.RunID, "SCREENER", &archivedScreen); err != nil || !reflect.DeepEqual(screen.Rows, archivedScreen.Rows) || screen.AnalysisInputSHA256 != archivedScreen.AnalysisInputSHA256 {
+		t.Fatalf("ordinary screen differs from archived stage: %v", err)
+	}
+	if output := nativeCLI(t, "alerts", "-config", path, "-run-id", manifest.RunID); !strings.Contains(string(output), "CURRENT_RULE_PROJECTION_NOT_ARCHIVED") {
+		t.Fatalf("alert projection was not labeled: %s", output)
+	}
+	if err := run([]string{"alerts", "-config", path, "-run-id", manifest.RunID, "-max-duration-years", "1"}, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "default screener filters") {
+		t.Fatalf("custom alert filters could masquerade as historical: %v", err)
 	}
 	var preview app.ProposalPreview
 	if err := json.Unmarshal(nativeCLI(t, "proposals", "-config", path, "-run-id", manifest.CaptureRunID, "-json"), &preview); err != nil {
 		t.Fatal(err)
 	}
-	if preview.CaptureRunID != manifest.CaptureRunID || preview.RecommendationsAllowed || preview.State != "ABSTAIN" {
+	if preview.CaptureRunID != manifest.CaptureRunID || preview.PortfolioInputSHA256 != manifest.PortfolioInputSHA256 || preview.ResultSHA256 != manifest.ProposalResultSHA256 || preview.RecommendationsAllowed || preview.State != "ABSTAIN" {
 		t.Fatalf("unsafe preview: %+v", preview)
+	}
+	var archivedPreview app.ProposalPreview
+	if _, err := workflow.PinnedStage(cfg.StatePath, manifest.RunID, "PROPOSALS", &archivedPreview); err != nil || !reflect.DeepEqual(preview, archivedPreview) {
+		t.Fatalf("ordinary proposal differs from archived stage: %v", err)
 	}
 	var issuers app.DossierIndex
 	if err := json.Unmarshal(nativeCLI(t, "issuers", "-config", path, "-run-id", manifest.CaptureRunID, "-json"), &issuers); err != nil {
@@ -76,12 +112,37 @@ func TestNativeCLIAnalyzeThenInspectPinnedRun(t *testing.T) {
 	if len(issuers.Dossiers) == 0 {
 		t.Fatal("issuer index empty")
 	}
+	var archivedIssuers app.DossierIndex
+	if _, err := workflow.PinnedStage(cfg.StatePath, manifest.RunID, "ISSUER_DOSSIERS", &archivedIssuers); err != nil || !reflect.DeepEqual(issuers, archivedIssuers) {
+		t.Fatalf("ordinary dossier index differs from archived stage: %v", err)
+	}
 	var memo app.MemoReport
 	if err := json.Unmarshal(nativeCLI(t, "memo", "-config", path, "-run-id", manifest.CaptureRunID, "-issuer-ref", issuers.Dossiers[0].IssuerRef, "-json"), &memo); err != nil {
 		t.Fatal(err)
 	}
-	if memo.CaptureRunID != manifest.CaptureRunID || memo.Result.Action != "ABSTAIN" {
+	if memo.CaptureRunID != manifest.CaptureRunID || memo.Pack.ProposalSHA256 != manifest.ProposalResultSHA256 || memo.Result.Action != "ABSTAIN" {
 		t.Fatalf("unsafe memo: %+v", memo)
+	}
+	archivedMemo, err := workflow.PinnedMemo(cfg.StatePath, manifest.RunID, issuers.Dossiers[0].IssuerRef)
+	if err != nil || !reflect.DeepEqual(memo, archivedMemo) {
+		t.Fatalf("ordinary memo differs from archived stage: %v", err)
+	}
+	cfg.CommissionBPS++
+	changed, err := json.Marshal(cfg)
+	if err != nil || os.WriteFile(path, changed, 0600) != nil {
+		t.Fatalf("config drift fixture: %v", err)
+	}
+	var pinned app.ProposalPreview
+	if err := json.Unmarshal(nativeCLI(t, "proposals", "-config", path, "-run-id", manifest.CaptureRunID, "-json"), &pinned); err != nil || pinned.ResultSHA256 != preview.ResultSHA256 {
+		t.Fatalf("current config replaced pinned proposal: %+v %v", pinned, err)
+	}
+	var later workflow.Manifest
+	if err := json.Unmarshal(nativeCLI(t, "analyze", "-config", path, "-json"), &later); err != nil || later.RunID == manifest.RunID {
+		t.Fatalf("second run failed: %+v %v", later, err)
+	}
+	var prior app.MemoReport
+	if err := json.Unmarshal(nativeCLI(t, "memo", "-config", path, "-run-id", manifest.RunID, "-issuer-ref", issuers.Dossiers[0].IssuerRef, "-json"), &prior); err != nil || !reflect.DeepEqual(prior, archivedMemo) {
+		t.Fatalf("later run/config replaced prior memo: %v", err)
 	}
 }
 

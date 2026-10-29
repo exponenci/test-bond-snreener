@@ -171,26 +171,31 @@ func DisplayScreen(snapshot ScreenerSnapshot, request ScreenRequest) ScreenerSna
 }
 
 type Alert struct {
-	Code         string `json:"code"`
-	Severity     string `json:"severity"`
-	Evidence     string `json:"evidence"`
-	PolicyEffect string `json:"policy_effect"`
-	CaptureRunID string `json:"capture_run_id"`
-	Lookback     string `json:"lookback"`
-	Threshold    string `json:"threshold"`
-	Coverage     string `json:"coverage"`
-	Cooldown     string `json:"cooldown"`
-	Version      string `json:"version"`
-	Synthetic    bool   `json:"synthetic"`
+	Code            string `json:"code"`
+	Severity        string `json:"severity"`
+	Evidence        string `json:"evidence"`
+	PolicyEffect    string `json:"policy_effect"`
+	CaptureRunID    string `json:"capture_run_id"`
+	Lookback        string `json:"lookback"`
+	Threshold       string `json:"threshold"`
+	Coverage        string `json:"coverage"`
+	Cooldown        string `json:"cooldown"`
+	Version         string `json:"version"`
+	Synthetic       bool   `json:"synthetic"`
+	DerivationState string `json:"derivation_state"`
 }
 
 func Alerts(snapshot ScreenerSnapshot) []Alert {
 	alerts := []Alert{}
+	derivation := "CURRENT_ALERT_RULES_FROM_CURRENT_SCREEN"
+	if snapshot.AssumptionState == "FROZEN_RUN_CONFIG_ARCHIVED_STAGE" {
+		derivation = "CURRENT_ALERT_RULES_FROM_FROZEN_SCREEN_NOT_ARCHIVED_ALERT"
+	}
 	if snapshot.CoverageState != "COMPLETE" {
-		alerts = append(alerts, Alert{Code: "UNIVERSE_COVERAGE_INCOMPLETE", Severity: "WARNING", Evidence: snapshot.CoverageState, PolicyEffect: "no live recommendation", CaptureRunID: snapshot.CaptureRunID, Lookback: "capture snapshot", Threshold: "complete accessible inventory", Coverage: snapshot.CoverageState, Cooldown: "one per capture", Version: screener.EngineVersion, Synthetic: snapshot.Synthetic})
+		alerts = append(alerts, Alert{Code: "UNIVERSE_COVERAGE_INCOMPLETE", Severity: "WARNING", Evidence: snapshot.CoverageState, PolicyEffect: "no live recommendation", CaptureRunID: snapshot.CaptureRunID, Lookback: "capture snapshot", Threshold: "complete accessible inventory", Coverage: snapshot.CoverageState, Cooldown: "one per capture", Version: screener.EngineVersion, Synthetic: snapshot.Synthetic, DerivationState: derivation})
 	}
 	if snapshot.InventoryCount > 0 && snapshot.EligibleCount == 0 {
-		alerts = append(alerts, Alert{Code: "NO_SCREEN_ELIGIBLE_BONDS", Severity: "INFO", Evidence: "all captured candidates have exclusion reason codes", PolicyEffect: "abstain from bond proposal", CaptureRunID: snapshot.CaptureRunID, Lookback: "capture snapshot", Threshold: "zero eligible rows", Coverage: snapshot.CoverageState, Cooldown: "one per capture", Version: screener.EngineVersion, Synthetic: snapshot.Synthetic})
+		alerts = append(alerts, Alert{Code: "NO_SCREEN_ELIGIBLE_BONDS", Severity: "INFO", Evidence: "all captured candidates have exclusion reason codes", PolicyEffect: "abstain from bond proposal", CaptureRunID: snapshot.CaptureRunID, Lookback: "capture snapshot", Threshold: "zero eligible rows", Coverage: snapshot.CoverageState, Cooldown: "one per capture", Version: screener.EngineVersion, Synthetic: snapshot.Synthetic, DerivationState: derivation})
 	}
 	return alerts
 }

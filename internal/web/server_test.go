@@ -89,4 +89,9 @@ func TestScreenBrowserJSONAndCSVShareDisplayedRows(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "UNIVERSE_COVERAGE_INCOMPLETE") {
 		t.Fatalf("alerts %d %s", response.Code, response.Body.String())
 	}
+	response = httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/alerts", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "CURRENT_RULE_PROJECTION_NOT_ARCHIVED") {
+		t.Fatalf("alert page did not label current rules: %d %s", response.Code, response.Body.String())
+	}
 }

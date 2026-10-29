@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/connectors"
 	"github.com/sigaziev/bond-screener/internal/store"
 )
@@ -81,7 +82,11 @@ func (r Runner) Run(ctx context.Context, runID string, asOf time.Time) (store.Cy
 			return store.CycleStatus{}, errors.New("invalid account roster")
 		}
 	}
-	configBytes, err := json.Marshal(r.SafeConfig)
+	safeConfig := r.SafeConfig
+	if typed, ok := safeConfig.(config.Config); ok {
+		safeConfig = typed.AnalysisSnapshot()
+	}
+	configBytes, err := json.Marshal(safeConfig)
 	if err != nil {
 		return store.CycleStatus{}, fmt.Errorf("encode safe configuration: %w", err)
 	}

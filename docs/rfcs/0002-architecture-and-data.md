@@ -69,6 +69,16 @@ Broker tokens use least privilege and a secret manager. Encrypt sensitive data i
 
 Each run retains an immutable, versioned allowlist of non-secret input and configuration values alongside their hashes. Replay uses this snapshot; credentials and account identifiers are excluded. Migration application must fail on an existing or incompatible schema instead of silently marking a version applied.
 
+## M7b native synthetic run-package contract (2026-10-29)
+
+The no-PostgreSQL mock workflow writes a versioned local run package before publishing a completed run. It binds the complete capture, portfolio, screen, issuer index, proposal preview, and memo-result JSON to stage SHA-256s, a package SHA-256, and a manifest SHA-256. The package freezes an analytical configuration allowlist (mock mode, backend, timezone, horizon, basis-point assumptions, and budgets); state path, listening address, schedule, credentials, and owner identifiers are excluded. A run-ID readback loads frozen bytes only. Replay may recompute deterministic stages from the archived capture and config after checking that the caller's analytical assumptions have not drifted. A changed current configuration cannot silently rescreen an old run.
+
+Each completed file archive also has a create-only per-run publication marker. The marker is the commit point after the archive and status pointers are written: an interrupted run without it is never restored as completed, even after later cycles. The reader may recover an earlier marked completion while exposing the interrupted latest run as an integrity incident. Backup and restore must retain the marker alongside the archive; this local protocol is not a production power-loss durability claim.
+
+One compile-time, explicitly hypothetical two-account operations/opening CSV pair is the only report input accepted by this native workflow. Its bytes, fixture version, hash, and retrieval time are frozen. The later-retrieved report is not applied to an earlier decision time. Account B deliberately conflicts with captured cash, so portfolio and downstream policy remain unreconciled and abstaining. Real owner reports remain limited to the separate transient preview until encrypted retention and privacy controls exist; there is no report-path configuration or CLI upload into this archive.
+
+The M7b package is a new synthetic file contract, not a PostgreSQL or protobuf migration. Earlier M7 v1 mock archives have no stage payloads or frozen configuration and cannot be promoted to v2 by relabeling. The new reader returns `LEGACY_ARCHIVE_UNSUPPORTED`; the operator must retain the older binary and files for historical inspection, or start a fresh, clearly new synthetic analysis at a **new state path**. Reusing an M7 state path can block restore/readback; deleting old files is not a migration. SHA-256 catches accidental changes and supports reproducibility; it is not a signature or production-grade encrypted backup.
+
 ## Acceptance criteria
 
 - Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.

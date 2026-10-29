@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"reflect"
 	"sort"
 	"sync/atomic"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/analytics/optimizer"
 	"github.com/sigaziev/bond-screener/internal/analytics/replay"
+	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/connectors"
@@ -41,7 +43,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <analyze|analysis-status|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -52,6 +54,8 @@ func run(args []string, logger *slog.Logger) error {
 	configPath := flags.String("config", "configs/local.example.json", "configuration file")
 	jsonOutput := flags.Bool("json", false, "print JSON output")
 	runID := flags.String("run-id", "", "completed capture run ID; defaults to latest")
+	leftRunID := flags.String("left-run-id", "", "first pinned full-analysis run for comparison")
+	rightRunID := flags.String("right-run-id", "", "second pinned full-analysis run for comparison")
 	isin := flags.String("isin", "", "ISIN for bond analysis")
 	issuerRef := flags.String("issuer-ref", "", "issuer reference for dossier or review plan")
 	artifactID := flags.String("artifact-id", "", "synthetic artifact ID for checksum-verified source view")
@@ -96,6 +100,76 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		logger.Info("synthetic_optimizer_demo_completed", "input_sha256", demo.Result.InputSHA256, "result_sha256", demo.Result.ResultSHA256, "state", demo.Result.State)
 		return writeOptimizerDemo(os.Stdout, demo, *jsonOutput)
+	}
+	if command == "analysis-runs" || command == "analysis-run" || command == "analysis-compare" || command == "analysis-replay" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" {
+			return errors.New("pinned full-analysis readback is available only for native synthetic archives")
+		}
+		switch command {
+		case "analysis-runs":
+			if *runID != "" || *leftRunID != "" || *rightRunID != "" {
+				return errors.New("analysis-runs does not accept run IDs")
+			}
+			runs, err := workflow.ListRuns(cfg.StatePath)
+			if err != nil {
+				return archiveReadbackError(err)
+			}
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(runs)
+			}
+			if _, err := fmt.Fprintln(os.Stdout, "Verified synthetic analysis runs only. No recommendation, order, or historical market performance."); err != nil {
+				return err
+			}
+			for _, m := range runs {
+				if _, err := fmt.Fprintf(os.Stdout, "%s  %s  %s  %s\n", m.RunID, m.AsOf.Format(time.RFC3339), m.State, m.ResultSHA256); err != nil {
+					return err
+				}
+			}
+			return nil
+		case "analysis-run":
+			if *runID == "" || *leftRunID != "" || *rightRunID != "" {
+				return errors.New("analysis-run requires -run-id and no comparison IDs")
+			}
+			archived, err := workflow.LoadRun(cfg.StatePath, *runID)
+			if err != nil {
+				return archiveReadbackError(err)
+			}
+			if !*jsonOutput {
+				if _, err := fmt.Fprintln(os.Stdout, "Verified pinned synthetic analysis archive. No recommendation, order, or historical market performance."); err != nil {
+					return err
+				}
+			}
+			return json.NewEncoder(os.Stdout).Encode(archived)
+		case "analysis-compare":
+			if *leftRunID == "" || *rightRunID == "" || *runID != "" {
+				return errors.New("analysis-compare requires -left-run-id and -right-run-id and no -run-id")
+			}
+			comparison, err := workflow.CompareRuns(cfg.StatePath, *leftRunID, *rightRunID)
+			if err != nil {
+				return archiveReadbackError(err)
+			}
+			if !*jsonOutput {
+				if _, err := fmt.Fprintln(os.Stdout, "Verified pinned synthetic run comparison. Changed evidence is not a realized investment result."); err != nil {
+					return err
+				}
+			}
+			return json.NewEncoder(os.Stdout).Encode(comparison)
+		case "analysis-replay":
+			if *runID == "" || *leftRunID != "" || *rightRunID != "" {
+				return errors.New("analysis-replay requires -run-id and no comparison IDs")
+			}
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			archived, err := workflow.ReplayRun(ctx, cfg.StatePath, *runID, cfg)
+			if err != nil {
+				return archiveReadbackError(err)
+			}
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(archived.Manifest)
+			}
+			_, err = fmt.Fprintf(os.Stdout, "Frozen synthetic replay matched: %s\nManifest SHA-256: %s\nNo recommendation, order, or historical market-performance claim.\n", archived.Manifest.RunID, archived.Manifest.ResultSHA256)
+			return err
+		}
 	}
 	if cfg.IngestionBackend == "postgres" && (command == "analysis-pause" || command == "analysis-resume") {
 		return errors.New("analysis pause controls are native mock file mode only")
@@ -272,6 +346,8 @@ func run(args []string, logger *slog.Logger) error {
 				return readErr
 			}
 			snapshot, err = portfolio.SummaryWithReports(ctx, *runID, statement, opening, time.Now().UTC())
+		} else if db == nil {
+			_, err = workflow.PinnedStage(cfg.StatePath, *runID, "PORTFOLIO", &snapshot)
 		} else {
 			snapshot, err = portfolio.Summary(ctx, *runID)
 		}
@@ -321,7 +397,7 @@ func run(args []string, logger *slog.Logger) error {
 		if *jsonOutput {
 			return json.NewEncoder(os.Stdout).Encode(result)
 		}
-		_, err = fmt.Fprintf(os.Stdout, "Capture: %s\nISIN: %s\nState: %s\nReason: %s\n", result.CaptureRunID, result.ISIN, result.State, result.Reason)
+		_, err = fmt.Fprintf(os.Stdout, "Capture: %s\nISIN: %s\nState: %s\nReason: %s\nDerivation: %s\n", result.CaptureRunID, result.ISIN, result.State, result.Reason, result.DerivationState)
 		if err != nil {
 			return err
 		}
@@ -356,7 +432,15 @@ func run(args []string, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		result, err := (app.ScreenerService{Reader: reader, Config: cfg}).Screen(ctx, request.RunID, request.Filters)
+		if command == "alerts" && !reflect.DeepEqual(request.Filters, screener.DefaultFilters()) {
+			return errors.New("native alerts require default screener filters; custom-filter alerts are not archived")
+		}
+		var result app.ScreenerSnapshot
+		if db == nil && reflect.DeepEqual(request.Filters, screener.DefaultFilters()) {
+			_, err = workflow.PinnedStage(cfg.StatePath, request.RunID, "SCREENER", &result)
+		} else {
+			result, err = (app.ScreenerService{Reader: reader, Config: cfg}).Screen(ctx, request.RunID, request.Filters)
+		}
 		if err != nil {
 			return err
 		}
@@ -365,6 +449,9 @@ func run(args []string, logger *slog.Logger) error {
 			alerts := app.Alerts(result)
 			if *jsonOutput {
 				return json.NewEncoder(os.Stdout).Encode(alerts)
+			}
+			if _, err := fmt.Fprintln(os.Stdout, "Derivation: CURRENT_RULE_PROJECTION_NOT_ARCHIVED. Current alert rules applied to a synthetic screen; no alert stage was frozen."); err != nil {
+				return err
 			}
 			for _, a := range alerts {
 				if _, err := fmt.Fprintf(os.Stdout, "%s %s: %s (%s)\n", a.Severity, a.Code, a.Evidence, a.PolicyEffect); err != nil {
@@ -380,7 +467,7 @@ func run(args []string, logger *slog.Logger) error {
 		if *jsonOutput {
 			return json.NewEncoder(os.Stdout).Encode(result)
 		}
-		if _, err := fmt.Fprintf(os.Stdout, "Capture: %s; coverage: %s; visible: %d/%d; recommendations: disabled\n", result.CaptureRunID, result.CoverageState, len(result.Rows), result.InventoryCount); err != nil {
+		if _, err := fmt.Fprintf(os.Stdout, "Capture: %s; coverage: %s; visible: %d/%d; recommendations: disabled\nDerivation: %s\n", result.CaptureRunID, result.CoverageState, len(result.Rows), result.InventoryCount, result.AssumptionState); err != nil {
 			return err
 		}
 		for _, row := range result.Rows {
@@ -393,7 +480,13 @@ func run(args []string, logger *slog.Logger) error {
 		if reader == nil {
 			return errors.New("proposals require a completed capture")
 		}
-		preview, err := (app.ProposalService{Portfolio: app.PortfolioService{Reader: reader}, Screen: app.ScreenerService{Reader: reader, Config: cfg}, Research: app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview(ctx, *runID)
+		var preview app.ProposalPreview
+		var err error
+		if db == nil {
+			_, err = workflow.PinnedStage(cfg.StatePath, *runID, "PROPOSALS", &preview)
+		} else {
+			preview, err = (app.ProposalService{Portfolio: app.PortfolioService{Reader: reader}, Screen: app.ScreenerService{Reader: reader, Config: cfg}, Research: app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview(ctx, *runID)
+		}
 		if err != nil {
 			return err
 		}
@@ -422,11 +515,17 @@ func run(args []string, logger *slog.Logger) error {
 		if reader == nil {
 			return errors.New("memo requires a completed capture")
 		}
-		portfolio := app.PortfolioService{Reader: reader}
-		screen := app.ScreenerService{Reader: reader, Config: cfg}
-		research := app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}
-		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
-		report, err := (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate(ctx, *runID, *issuerRef)
+		var report app.MemoReport
+		var err error
+		if db == nil {
+			report, err = workflow.PinnedMemo(cfg.StatePath, *runID, *issuerRef)
+		} else {
+			portfolio := app.PortfolioService{Reader: reader}
+			screen := app.ScreenerService{Reader: reader, Config: cfg}
+			research := app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}
+			proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
+			report, err = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate(ctx, *runID, *issuerRef)
+		}
 		if err != nil {
 			return errors.New("memo unavailable; inspect capture and issuer status")
 		}
@@ -437,7 +536,13 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		research := app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}
 		if command == "issuers" {
-			index, err := research.Index(ctx, *runID)
+			var index app.DossierIndex
+			var err error
+			if db == nil {
+				_, err = workflow.PinnedStage(cfg.StatePath, *runID, "ISSUER_DOSSIERS", &index)
+			} else {
+				index, err = research.Index(ctx, *runID)
+			}
 			if err != nil {
 				return err
 			}
@@ -466,14 +571,26 @@ func run(args []string, logger *slog.Logger) error {
 			return err
 		}
 		if command == "issuer source" {
-			body, _, err := research.Source(ctx, *runID, *issuerRef, *artifactID)
+			var body []byte
+			var err error
+			if db == nil {
+				body, _, err = workflow.PinnedSource(cfg.StatePath, *runID, *issuerRef, *artifactID)
+			} else {
+				body, _, err = research.Source(ctx, *runID, *issuerRef, *artifactID)
+			}
 			if err != nil {
 				return err
 			}
 			_, err = os.Stdout.Write(body)
 			return err
 		}
-		d, err := research.Dossier(ctx, *runID, *issuerRef)
+		var d app.IssuerDossier
+		var err error
+		if db == nil {
+			d, err = workflow.PinnedDossier(cfg.StatePath, *runID, *issuerRef)
+		} else {
+			d, err = research.Dossier(ctx, *runID, *issuerRef)
+		}
 		if err != nil {
 			return err
 		}
@@ -502,6 +619,16 @@ func run(args []string, logger *slog.Logger) error {
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+func archiveReadbackError(err error) error {
+	if errors.Is(err, workflow.ErrLegacyArchive) {
+		return errors.New("LEGACY_ARCHIVE_UNSUPPORTED: retain the old binary for inspection or rerun synthetic analysis to create a new archive")
+	}
+	if errors.Is(err, workflow.ErrConfigDrift) {
+		return errors.New("ANALYSIS_CONFIG_DRIFT: configuration drift; frozen readback remains available; restore archived analytical assumptions before replay")
+	}
+	return errors.New("pinned synthetic archive integrity failed or run unavailable")
 }
 
 func writeOptimizerDemo(out io.Writer, demo app.OptimizerDemo, asJSON bool) error {
@@ -822,22 +949,68 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 		webServer.Memo = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate
 	} else {
 		webServer.AnalysisStatus = func() (workflow.Status, error) { return workflow.Load(cfg.StatePath) }
+		webServer.AnalysisRuns = func() ([]workflow.Manifest, error) { return workflow.ListRuns(cfg.StatePath) }
+		webServer.AnalysisRun = func(runID string) (workflow.RunArchive, error) { return workflow.LoadRun(cfg.StatePath, runID) }
+		webServer.AnalysisCompare = func(left, right string) (workflow.RunComparison, error) {
+			return workflow.CompareRuns(cfg.StatePath, left, right)
+		}
 		webServer.CaptureStatus = full.Reader.LatestStatus
 		portfolio := app.PortfolioService{Reader: full.Reader}
 		screen := app.ScreenerService{Reader: full.Reader, Config: cfg}
-		research := app.DossierService{Reader: full.Reader, Evidence: app.NewSyntheticEvidence()}
-		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
-		webServer.PortfolioSummary = portfolio.Summary
-		webServer.BondAnalyze = portfolio.AnalyzeBond
-		webServer.Screen = screen.Screen
-		webServer.DossierIndex = research.Index
-		webServer.Dossier = research.Dossier
-		webServer.DossierSource = func(ctx context.Context, runID, issuerRef, artifactID string) ([]byte, string, error) {
-			body, artifact, err := research.Source(ctx, runID, issuerRef, artifactID)
-			return body, artifact.MediaType, err
+		webServer.PortfolioSummary = func(ctx context.Context, runID string) (app.PortfolioSnapshot, error) {
+			if err := ctx.Err(); err != nil {
+				return app.PortfolioSnapshot{}, err
+			}
+			var snapshot app.PortfolioSnapshot
+			_, err := workflow.PinnedStage(cfg.StatePath, runID, "PORTFOLIO", &snapshot)
+			return snapshot, err
 		}
-		webServer.Proposals = proposal.Preview
-		webServer.Memo = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate
+		webServer.BondAnalyze = portfolio.AnalyzeBond
+		webServer.Screen = func(ctx context.Context, runID string, filters screener.Filters) (app.ScreenerSnapshot, error) {
+			if err := ctx.Err(); err != nil {
+				return app.ScreenerSnapshot{}, err
+			}
+			if reflect.DeepEqual(filters, screener.DefaultFilters()) {
+				var snapshot app.ScreenerSnapshot
+				_, err := workflow.PinnedStage(cfg.StatePath, runID, "SCREENER", &snapshot)
+				return snapshot, err
+			}
+			return screen.Screen(ctx, runID, filters) // Custom filters are labeled current-config research views.
+		}
+		webServer.DossierIndex = func(ctx context.Context, runID string) (app.DossierIndex, error) {
+			if err := ctx.Err(); err != nil {
+				return app.DossierIndex{}, err
+			}
+			var index app.DossierIndex
+			_, err := workflow.PinnedStage(cfg.StatePath, runID, "ISSUER_DOSSIERS", &index)
+			return index, err
+		}
+		webServer.Dossier = func(ctx context.Context, runID, issuerRef string) (app.IssuerDossier, error) {
+			if err := ctx.Err(); err != nil {
+				return app.IssuerDossier{}, err
+			}
+			return workflow.PinnedDossier(cfg.StatePath, runID, issuerRef)
+		}
+		webServer.DossierSource = func(ctx context.Context, runID, issuerRef, artifactID string) ([]byte, string, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, "", err
+			}
+			return workflow.PinnedSource(cfg.StatePath, runID, issuerRef, artifactID)
+		}
+		webServer.Proposals = func(ctx context.Context, runID string) (app.ProposalPreview, error) {
+			if err := ctx.Err(); err != nil {
+				return app.ProposalPreview{}, err
+			}
+			var preview app.ProposalPreview
+			_, err := workflow.PinnedStage(cfg.StatePath, runID, "PROPOSALS", &preview)
+			return preview, err
+		}
+		webServer.Memo = func(ctx context.Context, runID, issuerRef string) (app.MemoReport, error) {
+			if err := ctx.Err(); err != nil {
+				return app.MemoReport{}, err
+			}
+			return workflow.PinnedMemo(cfg.StatePath, runID, issuerRef)
+		}
 		webServer.StartAnalysis = func() error {
 			if workflow.Paused(cfg.StatePath) {
 				return errors.New("full analysis paused")

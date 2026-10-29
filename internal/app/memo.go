@@ -17,12 +17,15 @@ import (
 const MemoServiceVersion = "m6-memo-service-v1"
 
 type MemoService struct {
-	Portfolio PortfolioService
-	Screen    ScreenerService
-	Research  DossierService
-	Proposal  ProposalService
-	Model     memo.Model
-	Logger    *slog.Logger
+	Portfolio       PortfolioService
+	Screen          ScreenerService
+	Research        DossierService
+	Proposal        ProposalService
+	PinnedPortfolio *PortfolioSnapshot
+	PinnedScreen    *ScreenerSnapshot
+	PinnedProposal  *ProposalPreview
+	Model           memo.Model
+	Logger          *slog.Logger
 }
 
 type MemoReport struct {
@@ -41,9 +44,18 @@ func (s MemoService) Generate(ctx context.Context, runID, issuerRef string) (Mem
 	if issuerRef == "" {
 		return MemoReport{}, errors.New("issuer reference required")
 	}
-	portfolio, err := s.Portfolio.Summary(ctx, runID)
-	if err != nil {
-		return MemoReport{}, err
+	var portfolio PortfolioSnapshot
+	if s.PinnedPortfolio != nil {
+		if runID != "" && s.PinnedPortfolio.CaptureRunID != runID {
+			return MemoReport{}, errors.New("pinned portfolio capture mismatch")
+		}
+		portfolio = *s.PinnedPortfolio
+	} else {
+		var err error
+		portfolio, err = s.Portfolio.Summary(ctx, runID)
+		if err != nil {
+			return MemoReport{}, err
+		}
 	}
 	// Pin every dependency to the resolved capture, even when the caller asked for latest.
 	resolved := portfolio.CaptureRunID
@@ -54,9 +66,15 @@ func (s MemoService) Generate(ctx context.Context, runID, issuerRef string) (Mem
 	if dossier.CaptureRunID != resolved || !dossier.AsOf.Equal(portfolio.CaptureAsOf) {
 		return MemoReport{}, errors.New("memo inputs refer to different captures")
 	}
-	proposal, err := s.Proposal.Preview(ctx, resolved)
-	if err != nil {
-		return MemoReport{}, err
+	var proposal ProposalPreview
+	if s.PinnedProposal != nil {
+		proposal = *s.PinnedProposal
+	} else {
+		var err error
+		proposal, err = s.Proposal.Preview(ctx, resolved)
+		if err != nil {
+			return MemoReport{}, err
+		}
 	}
 	if proposal.CaptureRunID != resolved || !proposal.AsOf.Equal(portfolio.CaptureAsOf) {
 		return MemoReport{}, errors.New("proposal preview refers to a different capture")
@@ -72,7 +90,13 @@ func (s MemoService) Generate(ctx context.Context, runID, issuerRef string) (Mem
 	screenGaps := []string{}
 	marketItems := []memo.MarketItem{}
 	if s.Screen.Reader != nil {
-		screen, screenErr := s.Screen.Screen(ctx, resolved, screener.DefaultFilters())
+		var screen ScreenerSnapshot
+		var screenErr error
+		if s.PinnedScreen != nil {
+			screen = *s.PinnedScreen
+		} else {
+			screen, screenErr = s.Screen.Screen(ctx, resolved, screener.DefaultFilters())
+		}
 		if screenErr != nil {
 			screenGaps = append(screenGaps, "SCREEN_LOAD_FAILED")
 		} else {

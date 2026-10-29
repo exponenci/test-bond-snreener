@@ -67,7 +67,7 @@ var portfolioPage = template.Must(template.New("portfolio").Funcs(template.FuncM
 <p><a href="/api/portfolio">Machine-readable portfolio</a></p>{{end}}</body></html>`))
 
 var bondPage = template.Must(template.New("bond").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bond analysis</title><style>body{font:16px system-ui,sans-serif;max-width:900px;margin:3rem auto;padding:0 1rem;line-height:1.5;color:#162637}table{border-collapse:collapse;width:100%}td,th{padding:.35rem;border-bottom:1px solid #d8e1e7;text-align:left}.notice{padding:1rem;background:#fff4d8;border-left:4px solid #b66b00}code{overflow-wrap:anywhere}</style></head><body>
-<p><a href="/portfolio">Portfolio</a></p><h1>Bond analysis</h1><p class="notice">Synthetic capture. No trading recommendation.</p>
+<p><a href="/portfolio">Portfolio</a></p><h1>Bond analysis</h1><p class="notice">Synthetic capture. This is a current-engine recalculation from archived facts, not a frozen run-stage result. No trading recommendation.</p>
 <form method="get" action="/bond"><label>ISIN <input name="isin" value="{{.ISIN}}"></label><button type="submit">Analyze</button></form>
 {{if .Error}}<p class="notice">Analysis unavailable: {{.Error}}</p>{{else if .Result}}
 {{if ne .Result.State "OK"}}<p class="notice">{{.Result.State}}: {{.Result.Reason}}</p>{{else}}
@@ -94,6 +94,9 @@ type Server struct {
 	Proposals        func(context.Context, string) (app.ProposalPreview, error)
 	Memo             func(context.Context, string, string) (app.MemoReport, error)
 	AnalysisStatus   func() (workflow.Status, error)
+	AnalysisRuns     func() ([]workflow.Manifest, error)
+	AnalysisRun      func(string) (workflow.RunArchive, error)
+	AnalysisCompare  func(string, string) (workflow.RunComparison, error)
 	StartAnalysis    func() error
 }
 

@@ -37,6 +37,7 @@ var screenPage = template.Must(template.New("screener").Funcs(template.FuncMap{
 }).Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bond screener</title><style>body{font:16px system-ui,sans-serif;max-width:1200px;margin:2rem auto;padding:0 1rem;line-height:1.45;color:#162637}table{border-collapse:collapse;width:100%}th,td{padding:.4rem;border-bottom:1px solid #d8e1e7;text-align:left;vertical-align:top}.notice{padding:1rem;background:#fff4d8;border-left:4px solid #b66b00}code{overflow-wrap:anywhere}input{max-width:12rem}label{display:inline-block;margin:.35rem .6rem .35rem 0}small{color:#526578}</style></head><body>
 <p><a href="/">Status</a> · <a href="/portfolio">Portfolio</a> · <a href="/alerts">Alerts</a></p><h1>Bond screener</h1>
 <p class="notice">Read-only synthetic research as of the pinned capture, not current executable prices. Order-book quotes are observations, not fill guarantees. No trading recommendation or order submission.</p>
+{{if not .Error}}<p class="notice">Derivation: <strong>{{.Snapshot.AssumptionState}}</strong>. Custom filters recalculate with the current configuration and engine; only the default archived stage is a frozen run result.</p>{{end}}
 <form method="get" action="/screener">
 <label>Run ID <input name="run_id" value="{{.Request.RunID}}"></label>
 <label>Currency <input name="currency" value="{{.Request.Filters.Currency}}"></label>
@@ -160,6 +161,6 @@ func (s Server) registerScreener(mux *http.ServeMux) {
 			_, _ = w.Write([]byte("Alerts unavailable for this capture."))
 			return
 		}
-		_ = template.Must(template.New("alerts").Parse(`<html><body><p><a href="/screener">Screener</a></p><h1>Observations</h1><p>Read-only synthetic observations, never trade commands.</p>{{range .}}<p><strong>{{.Severity}} {{.Code}}</strong>: {{.Evidence}}. Policy effect: {{.PolicyEffect}}.</p>{{else}}<p>No configured observation triggered in this capture.</p>{{end}}</body></html>`)).Execute(w, app.Alerts(snapshot))
+		_ = template.Must(template.New("alerts").Parse(`<html><body><p><a href="/screener">Screener</a></p><h1>Observations</h1><p>Derivation: <strong>CURRENT_RULE_PROJECTION_NOT_ARCHIVED</strong>. Read-only current alert rules applied to a synthetic screen, not an archived alert stage; never trade commands.</p>{{range .}}<p><strong>{{.Severity}} {{.Code}}</strong>: {{.Evidence}}. Policy effect: {{.PolicyEffect}}. {{.DerivationState}}.</p>{{else}}<p>No configured observation triggered in this capture.</p>{{end}}</body></html>`)).Execute(w, app.Alerts(snapshot))
 	})
 }

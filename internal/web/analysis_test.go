@@ -51,7 +51,11 @@ func TestAnalysisStatusAndPinnedPortfolioAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := Server{StatePath: cfg.StatePath, AllowedHost: cfg.ListenAddress, AnalysisStatus: func() (workflow.Status, error) { return workflow.Load(cfg.StatePath) }, PortfolioSummary: (app.PortfolioService{Reader: full.Reader}).Summary}
+	s := Server{StatePath: cfg.StatePath, AllowedHost: cfg.ListenAddress, AnalysisStatus: func() (workflow.Status, error) { return workflow.Load(cfg.StatePath) }, PortfolioSummary: func(ctx context.Context, runID string) (app.PortfolioSnapshot, error) {
+		var snapshot app.PortfolioSnapshot
+		_, err := workflow.PinnedStage(cfg.StatePath, runID, "PORTFOLIO", &snapshot)
+		return snapshot, err
+	}}
 	h := s.Handler()
 	request := func(path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080"+path, nil)

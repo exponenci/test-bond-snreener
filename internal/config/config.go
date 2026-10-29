@@ -26,6 +26,38 @@ type Config struct {
 	PlannedBudgetKopecks  int64  `json:"planned_budget_kopecks"`
 }
 
+// AnalysisSnapshot contains only non-secret inputs that can affect a synthetic decision.
+// Paths, listening addresses, and scheduling are operational settings, not replay inputs.
+type AnalysisSnapshot struct {
+	Mode                  string `json:"mode"`
+	IngestionBackend      string `json:"ingestion_backend"`
+	MarketTimezone        string `json:"market_timezone"`
+	DecisionHorizon       string `json:"decision_horizon"`
+	CommissionBPS         int64  `json:"commission_bps"`
+	EstimatedIncomeTaxBPS int64  `json:"estimated_income_tax_bps"`
+	StressLossBudgetBPS   int64  `json:"stress_loss_budget_bps"`
+	InitialBudgetKopecks  int64  `json:"initial_budget_kopecks"`
+	PlannedBudgetKopecks  int64  `json:"planned_budget_kopecks"`
+}
+
+func (c Config) AnalysisSnapshot() AnalysisSnapshot {
+	backend := c.IngestionBackend
+	if backend == "" {
+		backend = "file"
+	}
+	return AnalysisSnapshot{c.Mode, backend, c.MarketTimezone, c.DecisionHorizon,
+		c.CommissionBPS, c.EstimatedIncomeTaxBPS, c.StressLossBudgetBPS,
+		c.InitialBudgetKopecks, c.PlannedBudgetKopecks}
+}
+
+func (s AnalysisSnapshot) ReplayConfig() Config {
+	return Config{Mode: s.Mode, IngestionBackend: s.IngestionBackend,
+		MarketTimezone: s.MarketTimezone, DecisionHorizon: s.DecisionHorizon,
+		CommissionBPS: s.CommissionBPS, EstimatedIncomeTaxBPS: s.EstimatedIncomeTaxBPS,
+		StressLossBudgetBPS:  s.StressLossBudgetBPS,
+		InitialBudgetKopecks: s.InitialBudgetKopecks, PlannedBudgetKopecks: s.PlannedBudgetKopecks}
+}
+
 func Load(path string) (Config, error) {
 	f, err := os.Open(path)
 	if err != nil {

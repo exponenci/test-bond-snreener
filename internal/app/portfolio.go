@@ -39,6 +39,7 @@ type PortfolioSnapshot struct {
 	AnalysisInputSHA256    string        `json:"analysis_input_sha256"`
 	StatementSHA256        string        `json:"statement_sha256,omitempty"`
 	OpeningSHA256          string        `json:"opening_sha256,omitempty"`
+	ReportRetrievedAt      *time.Time    `json:"report_retrieved_at,omitempty"`
 	ImportPreview          bool          `json:"import_preview"`
 	HistoricalReplay       bool          `json:"historical_replay"`
 	FreshnessWarning       string        `json:"freshness_warning,omitempty"`
@@ -49,14 +50,15 @@ type PortfolioSnapshot struct {
 }
 
 type BondResult struct {
-	CaptureRunID  string         `json:"capture_run_id"`
-	FactSetSHA256 string         `json:"fact_set_sha256"`
-	EngineVersion string         `json:"engine_version"`
-	ISIN          string         `json:"isin"`
-	TradeDate     time.Time      `json:"trade_date,omitempty"`
-	State         string         `json:"state"`
-	Reason        string         `json:"reason,omitempty"`
-	Analysis      *bond.Analysis `json:"analysis,omitempty"`
+	CaptureRunID    string         `json:"capture_run_id"`
+	FactSetSHA256   string         `json:"fact_set_sha256"`
+	EngineVersion   string         `json:"engine_version"`
+	DerivationState string         `json:"derivation_state"`
+	ISIN            string         `json:"isin"`
+	TradeDate       time.Time      `json:"trade_date,omitempty"`
+	State           string         `json:"state"`
+	Reason          string         `json:"reason,omitempty"`
+	Analysis        *bond.Analysis `json:"analysis,omitempty"`
 }
 
 func (s PortfolioService) load(ctx context.Context, runID string) (store.CaptureRecord, []store.Fact, []store.SourceProgress, string, error) {
@@ -307,7 +309,12 @@ func (s PortfolioService) summary(ctx context.Context, runID string, statementCS
 	if !historical {
 		warning = "owner report was retrieved after the capture; this is an analysis at report retrieval time using older broker and market snapshots, not a historical replay"
 	}
-	return PortfolioSnapshot{CaptureRunID: capture.Cycle.RunID, CaptureAsOf: capture.Cycle.AsOf, AnalysisAsOf: analysisAsOf, CaptureInputSHA256: capture.InputSHA256, FactSetSHA256: hash, AnalysisInputSHA256: hex.EncodeToString(inputHash[:]), StatementSHA256: statementHash, OpeningSHA256: openingHash, ImportPreview: len(statementCSV) > 0, HistoricalReplay: historical, FreshnessWarning: warning, EngineVersion: PortfolioEngineVersion, Synthetic: capture.Cycle.Mode == "mock", RecommendationsAllowed: false, Report: report}, nil
+	var reportRetrievedAt *time.Time
+	if len(statementCSV) > 0 {
+		at := retrievedAt.UTC()
+		reportRetrievedAt = &at
+	}
+	return PortfolioSnapshot{CaptureRunID: capture.Cycle.RunID, CaptureAsOf: capture.Cycle.AsOf, AnalysisAsOf: analysisAsOf, CaptureInputSHA256: capture.InputSHA256, FactSetSHA256: hash, AnalysisInputSHA256: hex.EncodeToString(inputHash[:]), StatementSHA256: statementHash, OpeningSHA256: openingHash, ReportRetrievedAt: reportRetrievedAt, ImportPreview: len(statementCSV) > 0, HistoricalReplay: historical, FreshnessWarning: warning, EngineVersion: PortfolioEngineVersion, Synthetic: capture.Cycle.Mode == "mock", RecommendationsAllowed: false, Report: report}, nil
 }
 
 func (s PortfolioService) AnalyzeBond(ctx context.Context, runID, isin string) (BondResult, error) {
@@ -322,7 +329,7 @@ func (s PortfolioService) AnalyzeBond(ctx context.Context, runID, isin string) (
 }
 
 func analyzeBondInCapture(capture store.CaptureRecord, facts []store.Fact, hash, isin string) (BondResult, error) {
-	result := BondResult{CaptureRunID: capture.Cycle.RunID, FactSetSHA256: hash, EngineVersion: PortfolioEngineVersion, ISIN: isin, State: "UNSUPPORTED"}
+	result := BondResult{CaptureRunID: capture.Cycle.RunID, FactSetSHA256: hash, EngineVersion: PortfolioEngineVersion, DerivationState: "CURRENT_ENGINE_CAPTURE_RECALCULATION_NOT_ARCHIVED", ISIN: isin, State: "UNSUPPORTED"}
 	var instrument string
 	for _, f := range facts {
 		if f.Kind == store.Identifier && strings.EqualFold(f.IdentifierType, "ISIN") && f.IdentifierValue == isin {

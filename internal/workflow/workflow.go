@@ -25,7 +25,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/store"
 )
 
-const Version = "m7-native-synthetic-v1"
+const Version = "m7b-native-run-package-v2"
 
 var stageOrder = []string{"CAPTURE", "PORTFOLIO", "SCREENER", "ISSUER_DOSSIERS", "PROPOSALS", "MEMOS"}
 var syntheticGaps = []string{"OWNER_ACCOUNTS_UNRECONCILED", "LIVE_SOURCES_NOT_VALIDATED", "NO_ORDER_AUTHORIZATION"}
@@ -53,6 +53,7 @@ type Manifest struct {
 	ScreenInputSHA256      string    `json:"screen_input_sha256,omitempty"`
 	ProposalResultSHA256   string    `json:"proposal_result_sha256,omitempty"`
 	CaptureBundleSHA256    string    `json:"capture_bundle_sha256,omitempty"`
+	RunPackageSHA256       string    `json:"run_package_sha256,omitempty"`
 	ResultSHA256           string    `json:"result_sha256,omitempty"`
 	FailureCode            string    `json:"failure_code,omitempty"`
 	Stages                 []Stage   `json:"stages"`
@@ -163,7 +164,7 @@ func resultHash(m Manifest) (string, error) {
 }
 
 func validateComplete(statePath string, m Manifest, compareArchive bool) error {
-	if m.State != "COMPLETE_SYNTHETIC" || m.Mode != "SYNTHETIC" || m.Version != Version || !m.Synthetic || m.RecommendationsAllowed || m.OrdersAllowed || m.CaptureRunID != m.RunID || len(m.Stages) != len(stageOrder) || m.AsOf.IsZero() || m.StartedAt.IsZero() || m.CompletedAt.IsZero() || m.CompletedAt.Before(m.StartedAt) || len(m.Gaps) != len(syntheticGaps) {
+	if m.State != "COMPLETE_SYNTHETIC" || m.Mode != "SYNTHETIC" || m.Version != Version || !m.Synthetic || m.RecommendationsAllowed || m.OrdersAllowed || m.CaptureRunID != m.RunID || len(m.Stages) != len(stageOrder) || m.AsOf.IsZero() || m.StartedAt.IsZero() || m.CompletedAt.IsZero() || m.CompletedAt.Before(m.StartedAt) || len(m.Gaps) != len(syntheticGaps) || m.RunPackageSHA256 == "" {
 		return errors.New("invalid completed synthetic manifest")
 	}
 	for i, gap := range syntheticGaps {
@@ -176,11 +177,18 @@ func validateComplete(statePath string, m Manifest, compareArchive bool) error {
 			return errors.New("invalid completed analysis stage")
 		}
 	}
+	committed, err := published(statePath, m)
+	if err != nil || !committed {
+		return errors.New("synthetic run publication incomplete or corrupt")
+	}
 	computed, err := resultHash(m)
 	if err != nil || m.ResultSHA256 != computed {
 		return errors.New("analysis result hash mismatch")
 	}
 	if _, err := readBundle(statePath, m); err != nil {
+		return err
+	}
+	if _, err := readPackage(statePath, m); err != nil {
 		return err
 	}
 	if compareArchive {
@@ -218,7 +226,10 @@ func Load(statePath string) (Status, error) {
 		if err := json.Unmarshal(data, &m); err != nil {
 			return nil, err
 		}
-		if m.Version != Version || !m.Synthetic {
+		if m.Version != Version {
+			return nil, fmt.Errorf("%w: rerun synthetic analysis with this version", ErrLegacyArchive)
+		}
+		if !m.Synthetic {
 			return nil, errors.New("invalid analysis manifest")
 		}
 		return &m, nil
@@ -246,6 +257,17 @@ func Load(statePath string) (Status, error) {
 		} else if status.LastComplete == nil || latest.CompletedAt.After(status.LastComplete.CompletedAt) {
 			copy := *latest
 			status.LastComplete = &copy
+		}
+	}
+	if status.LastComplete == nil {
+		// Recover an older committed run if a newer pointer was written before its final marker.
+		if runs, listErr := ListRuns(statePath); listErr == nil {
+			for i := range runs {
+				if status.LastComplete == nil || runs[i].CompletedAt.After(status.LastComplete.CompletedAt) {
+					copy := runs[i]
+					status.LastComplete = &copy
+				}
+			}
 		}
 	}
 	if latest == nil && last == nil && !status.Paused {
@@ -277,6 +299,28 @@ func write(path string, m Manifest) error {
 		return err
 	}
 	if err := json.NewEncoder(f).Encode(m); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func writeBytes(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".analysis-restore-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err := f.Chmod(0600); err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
 		return err
 	}
 	if err := f.Sync(); err != nil {
@@ -330,9 +374,6 @@ func (s *Service) Restore(ctx context.Context) error {
 	if statusErr != nil && !os.IsNotExist(statusErr) {
 		return statusErr
 	}
-	if status.IntegrityFailure != "" {
-		return errors.New("synthetic archive integrity failed")
-	}
 	entries, err := os.ReadDir(bundleDir(s.Config.StatePath))
 	if os.IsNotExist(err) {
 		return nil
@@ -365,9 +406,16 @@ func (s *Service) Restore(ctx context.Context) error {
 		if m.State != "COMPLETE_SYNTHETIC" || m.Version != Version || entry.Name() != m.RunID+".manifest.json" {
 			return errors.New("invalid synthetic run archive")
 		}
+		committed, err := published(s.Config.StatePath, m)
+		if err != nil {
+			return err
+		}
+		if !committed {
+			continue
+		}
 		if status.Latest != nil && status.Latest.RunID == m.RunID && status.Latest.State != "COMPLETE_SYNTHETIC" {
 			if status.Latest.State == "CORRUPT_BUNDLE" {
-				return errors.New("latest synthetic archive integrity failed")
+				continue // Preserve earlier committed captures; the status still exposes this incident.
 			}
 			continue // An interrupted publication is not a completed run.
 		}
@@ -380,6 +428,14 @@ func (s *Service) Restore(ctx context.Context) error {
 		}
 		if err := s.Reader.Import(ctx, bundle); err != nil {
 			return err
+		}
+	}
+	if status.IntegrityFailure != "" {
+		if status.LastComplete == nil {
+			return errors.New("synthetic archive integrity failed")
+		}
+		if s.Logger != nil {
+			s.Logger.Warn("synthetic_archive_integrity_incident", "code", status.IntegrityFailure, "last_complete_run_id", status.LastComplete.RunID)
 		}
 	}
 	return nil
@@ -414,7 +470,8 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	started := time.Now().UTC()
 	runID := fmt.Sprintf("%d", started.UnixNano())
-	configHash, err := digest(s.Config)
+	frozenConfig := s.Config.AnalysisSnapshot()
+	configHash, err := digest(frozenConfig)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -425,6 +482,8 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	if err := s.persist(m); err != nil {
 		return m, err
 	}
+	packageResult := RunPackage{Version: Version, RunID: runID, CaptureRunID: runID, AsOf: m.AsOf,
+		Config: frozenConfig, Report: syntheticReportFixture()}
 	if s.Logger != nil {
 		s.Logger.Info("full_analysis_started", "run_id", runID, "synthetic", true)
 	}
@@ -440,10 +499,13 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 		return m, fmt.Errorf("%s: %w", code, cause)
 	}
 	finish := func(stage int, value any, count int) error {
-		h, err := digest(value)
+		payload, err := json.Marshal(value)
 		if err != nil {
 			return err
 		}
+		sum := sha256.Sum256(payload)
+		h := hex.EncodeToString(sum[:])
+		packageResult.Stages = append(packageResult.Stages, StageResult{Name: stageOrder[stage], ResultSHA256: h, Payload: payload})
 		m.Stages[stage].State, m.Stages[stage].ResultSHA256, m.Stages[stage].Count = "COMPLETE", h, count
 		return s.persist(m)
 	}
@@ -452,6 +514,8 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	if err != nil {
 		return fail(0, "CAPTURE_FAILED", err)
 	}
+	// Freshness is evaluated by readers; the archived capture fact set has no wall-clock-relative field.
+	capture.LastCompleteStale = false
 	if err := runner.ValidateReplay(ctx, runID); err != nil {
 		return fail(0, "CAPTURE_REPLAY_FAILED", err)
 	}
@@ -465,7 +529,10 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 		return fail(0, "MANIFEST_WRITE_FAILED", err)
 	}
 	portfolio := app.PortfolioService{Reader: s.Reader}
-	portfolioResult, err := portfolio.Summary(ctx, runID)
+	if packageResult.Report.RetrievedAt.After(m.AsOf) {
+		return fail(1, "REPORT_NOT_YET_AVAILABLE", errors.New("synthetic report was retrieved after analysis as-of"))
+	}
+	portfolioResult, err := portfolio.SummaryWithReports(ctx, runID, []byte(packageResult.Report.StatementCSV), []byte(packageResult.Report.OpeningCSV), packageResult.Report.RetrievedAt)
 	if err != nil {
 		return fail(1, "PORTFOLIO_FAILED", err)
 	}
@@ -484,6 +551,7 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	if screenResult.CaptureRunID != runID {
 		return fail(2, "SCREEN_PIN_MISMATCH", errors.New("capture mismatch"))
 	}
+	screenResult.AssumptionState = "FROZEN_RUN_CONFIG_ARCHIVED_STAGE"
 	m.ScreenInputSHA256 = screenResult.AnalysisInputSHA256
 	if err := finish(2, screenResult, len(screenResult.Rows)); err != nil {
 		return fail(2, "MANIFEST_WRITE_FAILED", err)
@@ -500,7 +568,7 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 		return fail(3, "MANIFEST_WRITE_FAILED", err)
 	}
 	proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: s.Config.DecisionHorizon, Logger: s.Logger}
-	preview, err := proposal.Preview(ctx, runID)
+	preview, err := app.BuildProposalPreview(portfolioResult, screenResult, index, s.Config.DecisionHorizon, nil)
 	if err != nil {
 		return fail(4, "PROPOSALS_FAILED", err)
 	}
@@ -511,13 +579,14 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	if err := finish(4, preview, len(preview.Alternatives)); err != nil {
 		return fail(4, "MANIFEST_WRITE_FAILED", err)
 	}
-	memoService := app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: s.Logger}
+	memoService := app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal,
+		PinnedPortfolio: &portfolioResult, PinnedScreen: &screenResult, PinnedProposal: &preview, Logger: s.Logger}
 	refs := make([]string, 0, len(index.Dossiers))
 	for _, dossier := range index.Dossiers {
 		refs = append(refs, dossier.IssuerRef)
 	}
 	sort.Strings(refs)
-	memoHashes := make([]string, 0, len(refs))
+	memoReports := make([]app.MemoReport, 0, len(refs))
 	for _, ref := range refs {
 		report, err := memoService.Generate(ctx, runID, ref)
 		if err != nil {
@@ -526,9 +595,9 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 		if report.CaptureRunID != runID || !report.Synthetic || report.Result.Action != "ABSTAIN" {
 			return fail(5, "MEMO_SAFETY_FAILED", errors.New("unsafe memo state"))
 		}
-		memoHashes = append(memoHashes, report.ResultSHA256)
+		memoReports = append(memoReports, report)
 	}
-	if err := finish(5, memoHashes, len(memoHashes)); err != nil {
+	if err := finish(5, memoReports, len(memoReports)); err != nil {
 		return fail(5, "MANIFEST_WRITE_FAILED", err)
 	}
 	bundle, err := s.Reader.Export(ctx, runID)
@@ -538,6 +607,10 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	m.CaptureBundleSHA256, err = writeBundle(bundlePath(s.Config.StatePath, runID), bundle)
 	if err != nil {
 		return fail(5, "CAPTURE_BUNDLE_WRITE_FAILED", err)
+	}
+	m.RunPackageSHA256, err = writePackage(packagePath(s.Config.StatePath, runID), packageResult)
+	if err != nil {
+		return fail(5, "RUN_PACKAGE_WRITE_FAILED", err)
 	}
 	m.State, m.CompletedAt = "COMPLETE_SYNTHETIC", time.Now().UTC()
 	m.ResultSHA256, err = resultHash(m)
@@ -550,8 +623,23 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	if err := s.persist(m); err != nil {
 		return fail(5, "MANIFEST_WRITE_FAILED", err)
 	}
-	if err := write(s.Config.StatePath+".analysis-complete.json", m); err != nil {
+	lastPath := s.Config.StatePath + ".analysis-complete.json"
+	previousLast, previousErr := os.ReadFile(lastPath)
+	if previousErr != nil && !os.IsNotExist(previousErr) {
+		return fail(5, "LAST_COMPLETE_READ_FAILED", previousErr)
+	}
+	if err := write(lastPath, m); err != nil {
 		return fail(5, "LAST_COMPLETE_WRITE_FAILED", err)
+	}
+	if err := writePublication(s.Config.StatePath, m); err != nil {
+		if previousErr == nil {
+			if restoreErr := writeBytes(lastPath, previousLast); restoreErr != nil {
+				err = errors.Join(err, restoreErr)
+			}
+		} else if removeErr := os.Remove(lastPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			err = errors.Join(err, removeErr)
+		}
+		return fail(5, "RUN_PUBLICATION_FAILED", err)
 	}
 	if s.Logger != nil {
 		s.Logger.Info("full_analysis_completed", "run_id", runID, "result_sha256", m.ResultSHA256, "recommendations_allowed", false)
