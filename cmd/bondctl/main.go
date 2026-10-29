@@ -28,6 +28,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/connectors"
+	"github.com/sigaziev/bond-screener/internal/coverage"
 	"github.com/sigaziev/bond-screener/internal/ingest"
 	"github.com/sigaziev/bond-screener/internal/store"
 	"github.com/sigaziev/bond-screener/internal/web"
@@ -45,7 +46,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <coverage-probe|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -91,6 +92,21 @@ func run(args []string, logger *slog.Logger) error {
 	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
+		return err
+	}
+	if command == "coverage-probe" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" || *leftRunID != "" || *rightRunID != "" {
+			return errors.New("coverage-probe requires native mock mode, -synthetic-fixture, and no capture run ID")
+		}
+		result, err := coverage.RunSynthetic(context.Background())
+		if err != nil {
+			return err
+		}
+		logger.Info("synthetic_coverage_probe_completed", "state", result.State, "manifest_sha256", result.ManifestSHA256, "account_count", result.AccountCount)
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(result)
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Synthetic bounded collection: %t; state %s; owner accounts known: %t; decision ready: %t; accounts %d; BASE/ALL bonds %d/%d; manifest %s.\n", result.BoundedCollectionComplete, result.State, result.AllOwnerAccountsKnown, result.DecisionReady, result.AccountCount, result.BaseBondCount, result.AllBondCount, result.ManifestSHA256)
 		return err
 	}
 	if command == "optimizer-demo" {
@@ -1185,6 +1201,9 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 	}
 	go schedule(ctx, cfg, runDaily, logger)
 	webServer := web.Server{StatePath: cfg.StatePath, AllowedHost: cfg.ListenAddress, Logger: logger}
+	if cfg.Mode == "mock" && cfg.IngestionBackend != "postgres" {
+		webServer.CoverageProbe = coverage.RunSynthetic
+	}
 	if db != nil {
 		webServer.VaultStatus = pg.VaultStatus
 		webServer.AnalysisStatus = func() (workflow.Status, error) { return pg.Status(ctx) }

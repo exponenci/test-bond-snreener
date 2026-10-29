@@ -116,6 +116,8 @@ type BondMarketSnapshot struct {
 	InAll         bool              `json:"in_all_list"`
 	BaseCount     int               `json:"base_fixture_count"`
 	AllCount      int               `json:"all_fixture_count"`
+	BaseUIDs      []string          `json:"base_fixture_uids"`
+	AllUIDs       []string          `json:"all_fixture_uids"`
 	Bond          BondFact          `json:"bond"`
 	Coupons       []CouponFact      `json:"coupons"`
 	Events        []BondEventFact   `json:"bond_events"`

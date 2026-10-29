@@ -113,6 +113,8 @@ M1d adds separate **offline-only MOEX/CBR reference fixtures**: bounded ISS list
 
 M1e adds an **ephemeral synthetic research bridge** across those account, bond and reference fixture contracts. Unknown provider publication time stays unknown: no observation enters the decision-grade canonical store or historical backtests, and no raw account payload is persisted. Exact-unit and retrieval-time checks surface data gaps without enabling owner actions. See [M1e temporal bridge](docs/m1e-temporal-bridge.md).
 
+M1f adds an explicitly guarded **synthetic coverage probe** for three invented ordinary accounts and bounded BASE/ALL bond inventory with one detailed issue. Run `go run ./cmd/bondctl coverage-probe -synthetic-fixture -json` in native mock mode, or visit `/coverage-probe?synthetic_fixture=1` and `/api/coverage-probe?synthetic_fixture=1`. The output is sanitized counts, gaps, and a hash of an in-memory raw-source manifest; it remains `COVERAGE_UNKNOWN`, does not establish all owner accounts or eligibility, and is never decision-ready. See [M1f capture coverage](docs/m1f-capture-coverage.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

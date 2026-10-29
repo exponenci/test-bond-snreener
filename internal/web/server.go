@@ -13,6 +13,7 @@ import (
 
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/app"
+	"github.com/sigaziev/bond-screener/internal/coverage"
 	"github.com/sigaziev/bond-screener/internal/store"
 	"github.com/sigaziev/bond-screener/internal/workflow"
 )
@@ -85,6 +86,7 @@ type Server struct {
 	AllowedHost       string
 	Logger            *slog.Logger
 	CaptureStatus     func(context.Context) (store.CycleStatus, error)
+	CoverageProbe     func(context.Context) (coverage.Summary, error)
 	PortfolioSummary  func(context.Context, string) (app.PortfolioSnapshot, error)
 	BondAnalyze       func(context.Context, string, string) (app.BondResult, error)
 	Screen            func(context.Context, string, screener.Filters) (app.ScreenerSnapshot, error)
@@ -109,6 +111,8 @@ var vaultPage = template.Must(template.New("report-vault").Parse(`<!doctype html
 {{if .Unavailable}}<p>Vault metadata unavailable or integrity check failed. No fallback is used.</p>{{else if .Metadata}}
 <dl><dt>State</dt><dd>{{.Metadata.State}}</dd><dt>Parent synthetic run</dt><dd><code>{{.Metadata.Header.ParentRunID}}</code></dd><dt>Archived at (UTC)</dt><dd>{{.Metadata.Header.ArchivedAt.Format "2006-01-02 15:04:05"}}</dd><dt>Schema and key ID</dt><dd>{{.Metadata.Header.SchemaVersion}} / {{.Metadata.Header.KeyID}}</dd><dt>Header SHA-256</dt><dd><code>{{.Metadata.HeaderSHA256}}</code></dd><dt>Sealed SHA-256</dt><dd><code>{{.Metadata.SealedSHA256}}</code></dd></dl>
 <p>Content authentication has not been checked by this metadata view. The original frozen parent package, not this later copy, determines run lineage.</p>{{end}}</body></html>`))
+
+var coveragePage = template.Must(template.New("coverage-probe").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Synthetic coverage probe</title><h1>Synthetic coverage probe</h1><p>Research-only fixture; not owner or market completeness, recommendation, or order.</p><p>State: {{.State}}; bounded fixture collection: {{.BoundedCollectionComplete}}; owner accounts known: {{.AllOwnerAccountsKnown}}; decision ready: {{.DecisionReady}}.</p><p>Accounts: {{.AccountCount}}; operations: {{.OperationCount}}; BASE bonds: {{.BaseBondCount}}; ALL bonds: {{.AllBondCount}}; detailed bonds: {{.DetailedBondCount}}.</p><p>Manifest SHA-256: <code>{{.ManifestSHA256}}</code></p></html>`))
 
 func (s Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -161,6 +165,36 @@ func (s Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"alive":true}`))
+	})
+	mux.HandleFunc("GET /api/coverage-probe", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Query().Get("synthetic_fixture") != "1" || s.CoverageProbe == nil {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": "DISABLED"})
+			return
+		}
+		result, err := s.CoverageProbe(r.Context())
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": "COVERAGE_INCOMPLETE"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	mux.HandleFunc("GET /coverage-probe", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Query().Get("synthetic_fixture") != "1" || s.CoverageProbe == nil {
+			http.Error(w, "synthetic coverage probe disabled", http.StatusForbidden)
+			return
+		}
+		result, err := s.CoverageProbe(r.Context())
+		if err != nil {
+			http.Error(w, "synthetic coverage incomplete", http.StatusServiceUnavailable)
+			return
+		}
+		_ = coveragePage.Execute(w, result)
 	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
 		status, err := app.LoadStatus(s.StatePath)

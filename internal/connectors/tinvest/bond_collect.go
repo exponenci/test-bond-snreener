@@ -3,6 +3,7 @@ package tinvest
 import (
 	"context"
 	"math"
+	"sort"
 	"time"
 )
 
@@ -57,6 +58,14 @@ func (p *Probe) CollectBondMarket(ctx context.Context, uid string, asOf, from, t
 		return BondMarketSnapshot{}, ErrUnsafeData
 	}
 	s.InBase, s.InAll, s.BaseCount, s.AllCount = base[uid], true, len(base), len(all)
+	for id := range base {
+		s.BaseUIDs = append(s.BaseUIDs, id)
+	}
+	for id := range all {
+		s.AllUIDs = append(s.AllUIDs, id)
+	}
+	sort.Strings(s.BaseUIDs)
+	sort.Strings(s.AllUIDs)
 	if !s.InBase {
 		s.Gaps = append(s.Gaps, "SELECTED_BOND_OUTSIDE_BASE")
 	}
