@@ -228,7 +228,11 @@ func TestAccountLocalKeysAndProviderIdentityRemainSeparate(t *testing.T) {
 		p.Source, p.AccountRef = "cash", account
 		f := testFact(fmt.Sprintf("%d", i), moment(fmt.Sprintf("%dh", 2+i)), moment("25h"))
 		f.Kind, f.EntityKey, f.AccountRef = Cash, "RUB", account
-		if err := s.AddPage(ctx, p, []Fact{f}); err != nil {
+		facts := []Fact{f}
+		if i == 0 {
+			facts = append(facts, testFact("first-provider", moment("2h"), moment("25h")))
+		}
+		if err := s.AddPage(ctx, p, facts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,6 +244,7 @@ func TestAccountLocalKeysAndProviderIdentityRemainSeparate(t *testing.T) {
 		t.Fatalf("account-local keys collapsed: %+v %v", facts, err)
 	}
 	m2 := testManifest("scope-provider", moment("48h"))
+	m2.Sources = []SourceSpec{{Name: "synthetic-broker", Provider: "second-provider", AccountRef: "synthetic-account-1", Required: true}}
 	if err := s.StartCycle(ctx, m2); err != nil {
 		t.Fatal(err)
 	}

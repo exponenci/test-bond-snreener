@@ -25,7 +25,7 @@ var home = template.Must(template.New("home").Parse(`<!doctype html>
 <dl><dt>Run</dt><dd><code>{{.Status.RunID}}</code></dd><dt>State</dt><dd>{{.Status.State}}</dd><dt>As of (UTC)</dt><dd>{{.Status.AsOf.Format "2006-01-02 15:04:05"}}</dd><dt>Decision horizon</dt><dd>{{.Status.DecisionHorizon}}</dd><dt>Input SHA-256</dt><dd><code>{{.Status.InputSHA256}}</code></dd></dl>
 <h2>Sources</h2><ul>{{range .Status.Sources}}<li>{{.Name}}: {{.State}} — {{.Reason}}</li>{{end}}</ul>
 <h2>Data gaps</h2><ul>{{range .Status.DataGaps}}<li>{{.}}</li>{{end}}</ul>
-{{else}}<p class="notice">No completed run is available. Use <code>bondctl run</code> or inspect server logs.</p>{{end}}
+{{else}}<p class="notice">Legacy M0 source-status cycle is not initialized. Full synthetic analysis status is shown below; an absent M0 cycle does not imply that full analysis is unavailable.</p>{{end}}
 {{if .AnalysisAvailable}}{{with .Analysis.Latest}}<h2>Full synthetic analysis</h2><p class="notice">Latest full pipeline: {{.State}}{{if .FailureCode}} ({{.FailureCode}}){{end}}. No orders or recommendations are enabled. <a href="/analysis">Inspect stages</a>.</p>{{end}}{{if .Analysis.LastComplete}}<p>Last full completion: <code>{{.Analysis.LastComplete.RunID}}</code>.</p>{{end}}{{if .Analysis.IntegrityFailure}}<p class="notice">Archive integrity: {{.Analysis.IntegrityFailure}}.</p>{{end}}{{else}}<p class="notice">Full analysis status unavailable. The M0 state above is not a completed portfolio analysis.</p>{{end}}
 {{if .CaptureAvailable}}<h2>Durable capture</h2><p>Latest: {{.Capture.Latest.State}} ({{.Capture.CompleteSourceCount}}/{{.Capture.SourceCount}} sources). Decision ready: no.</p>{{if .Capture.LastComplete}}<p>Last complete: <code>{{.Capture.LastComplete.RunID}}</code>; stale beyond 24 hours: {{.Capture.LastCompleteStale}}.</p>{{end}}{{end}}
 	<p><a href="/analysis">Full synthetic analysis</a> · <a href="/portfolio">Portfolio</a> · <a href="/screener">Screener</a> · <a href="/issuers">Issuer dossiers</a> · <a href="/proposals">Proposal gates</a> · <a href="/optimizer-demo?synthetic_fixture=1">Separate synthetic optimizer demo</a> · <a href="/dated-optimizer-demo?synthetic_fixture=1">Dated hypothetical research</a> · <a href="/memo">Evidence memo</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
@@ -119,19 +119,26 @@ func (s Server) Handler() http.Handler {
 		status, err := app.LoadStatus(s.StatePath)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
+		var full *workflow.Status
+		if s.AnalysisStatus != nil {
+			if value, analysisErr := s.AnalysisStatus(); analysisErr == nil {
+				full = &value
+			}
+		}
 		if err != nil {
 			if !os.IsNotExist(err) {
 				s.Logger.Error("status_read_failed", "error", err)
 			}
+			if full != nil {
+				_ = json.NewEncoder(w).Encode(struct {
+					LegacyM0State string           `json:"legacy_m0_state"`
+					FullAnalysis  *workflow.Status `json:"full_analysis"`
+				}{"NOT_RUN", full})
+				return
+			}
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(map[string]string{"state": "UNAVAILABLE"})
 			return
-		}
-		var full *workflow.Status
-		if s.AnalysisStatus != nil {
-			if value, err := s.AnalysisStatus(); err == nil {
-				full = &value
-			}
 		}
 		_ = json.NewEncoder(w).Encode(struct {
 			app.Status

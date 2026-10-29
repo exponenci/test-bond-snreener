@@ -154,6 +154,8 @@ Tasks:
 
 Exit criteria: predeclared risk and performance gates from RFC 0005 pass out of sample and in shadow mode; operational recovery is demonstrated. A profitable backtest alone does not pass the gate.
 
+M7c supplies a PostgreSQL-backed archive of the existing synthetic six-stage run with CLI/server/browser readback, fresh-only migration verification, atomic completion and cross-process nonoverlap. It does not pass M7's historical, live shadow, backup/restore, owner-data, or performance exit criteria. The native file v2 archive remains compatible; PG-native canonical ingestion is a later separately reviewed step. See [M7c operation](m7c-postgres-parity.md).
+
 ## M8: Optional human-approved execution
 
 Tasks:

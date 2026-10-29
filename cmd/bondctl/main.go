@@ -31,6 +31,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/store"
 	"github.com/sigaziev/bond-screener/internal/web"
 	"github.com/sigaziev/bond-screener/internal/workflow"
+	"github.com/sigaziev/bond-screener/migrations"
 )
 
 func main() {
@@ -142,15 +143,32 @@ func run(args []string, logger *slog.Logger) error {
 		return json.NewEncoder(os.Stdout).Encode(decision)
 	}
 	if command == "analysis-runs" || command == "analysis-run" || command == "analysis-compare" || command == "analysis-replay" {
-		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" {
-			return errors.New("pinned full-analysis readback is available only for native synthetic archives")
+		if cfg.Mode != "mock" {
+			return errors.New("pinned full-analysis readback requires mock mode")
+		}
+		var pg *workflow.PGService
+		if cfg.IngestionBackend == "postgres" {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			db, _, openErr := openCapture(ctx, cfg, logger)
+			if openErr != nil {
+				return openErr
+			}
+			defer db.Close()
+			pg = workflow.NewPG(db, cfg, logger)
 		}
 		switch command {
 		case "analysis-runs":
 			if *runID != "" || *leftRunID != "" || *rightRunID != "" {
 				return errors.New("analysis-runs does not accept run IDs")
 			}
-			runs, err := workflow.ListRuns(cfg.StatePath)
+			var runs []workflow.Manifest
+			var err error
+			if pg != nil {
+				runs, err = pg.ListRuns(context.Background())
+			} else {
+				runs, err = workflow.ListRuns(cfg.StatePath)
+			}
 			if err != nil {
 				return archiveReadbackError(err)
 			}
@@ -170,7 +188,13 @@ func run(args []string, logger *slog.Logger) error {
 			if *runID == "" || *leftRunID != "" || *rightRunID != "" {
 				return errors.New("analysis-run requires -run-id and no comparison IDs")
 			}
-			archived, err := workflow.LoadRun(cfg.StatePath, *runID)
+			var archived workflow.RunArchive
+			var err error
+			if pg != nil {
+				archived, err = pg.LoadRun(context.Background(), *runID)
+			} else {
+				archived, err = workflow.LoadRun(cfg.StatePath, *runID)
+			}
 			if err != nil {
 				return archiveReadbackError(err)
 			}
@@ -184,7 +208,13 @@ func run(args []string, logger *slog.Logger) error {
 			if *leftRunID == "" || *rightRunID == "" || *runID != "" {
 				return errors.New("analysis-compare requires -left-run-id and -right-run-id and no -run-id")
 			}
-			comparison, err := workflow.CompareRuns(cfg.StatePath, *leftRunID, *rightRunID)
+			var comparison workflow.RunComparison
+			var err error
+			if pg != nil {
+				comparison, err = pg.CompareRuns(context.Background(), *leftRunID, *rightRunID)
+			} else {
+				comparison, err = workflow.CompareRuns(cfg.StatePath, *leftRunID, *rightRunID)
+			}
 			if err != nil {
 				return archiveReadbackError(err)
 			}
@@ -200,7 +230,13 @@ func run(args []string, logger *slog.Logger) error {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			archived, err := workflow.ReplayRun(ctx, cfg.StatePath, *runID, cfg)
+			var archived workflow.RunArchive
+			var err error
+			if pg != nil {
+				archived, err = pg.ReplayRun(ctx, *runID, cfg)
+			} else {
+				archived, err = workflow.ReplayRun(ctx, cfg.StatePath, *runID, cfg)
+			}
 			if err != nil {
 				return archiveReadbackError(err)
 			}
@@ -228,8 +264,15 @@ func run(args []string, logger *slog.Logger) error {
 		collector = ingest.Collector{Runner: runner}
 	}
 	var reader app.PortfolioReader
+	var pg *workflow.PGService
 	if db != nil {
-		reader = store.New(db)
+		pg = workflow.NewPG(db, cfg, logger)
+		if requiresAnalysisReader(command) {
+			reader, err = pg.CaptureReader(ctx, *runID)
+			if err != nil {
+				return archiveReadbackError(err)
+			}
+		}
 	} else if requiresAnalysisReader(command) {
 		offline := workflow.New(cfg, logger)
 		if err := offline.Restore(ctx); err != nil {
@@ -279,7 +322,19 @@ func run(args []string, logger *slog.Logger) error {
 		return err
 	case "analyze":
 		if db != nil {
-			return errors.New("native full analysis requires mock file backend")
+			manifest, runErr := pg.Run(ctx, time.Now().UTC())
+			if runErr != nil {
+				return fmt.Errorf("PostgreSQL synthetic analysis failed at %s; inspect analysis-status: %w", manifest.FailureCode, runErr)
+			}
+			_, readErr := pg.LoadRun(ctx, manifest.RunID)
+			if readErr != nil {
+				return archiveReadbackError(readErr)
+			}
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(manifest)
+			}
+			_, err = fmt.Fprintf(os.Stdout, "PostgreSQL archived full synthetic analysis: %s\nRun: %s\nResult SHA-256: %s\nStorage: postgres; compute: private native synthetic staging\nOwner decision: ABSTAIN; recommendations and orders: disabled\n", manifest.State, manifest.RunID, manifest.ResultSHA256)
+			return err
 		}
 		manifest, err := workflow.New(cfg, logger).Run(ctx, time.Now().UTC())
 		if err != nil {
@@ -291,7 +346,12 @@ func run(args []string, logger *slog.Logger) error {
 		_, err = fmt.Fprintf(os.Stdout, "Full synthetic analysis: %s\nRun: %s\nCapture: %s\nResult SHA-256: %s\nPinned capture bundle: %s\nGaps: %v\nRecommendations and orders: disabled\n", manifest.State, manifest.RunID, manifest.CaptureRunID, manifest.ResultSHA256, workflow.BundleFile(cfg.StatePath, manifest.RunID), manifest.Gaps)
 		return err
 	case "analysis-status":
-		status, err := workflow.Load(cfg.StatePath)
+		var status workflow.Status
+		if pg != nil {
+			status, err = pg.Status(ctx)
+		} else {
+			status, err = workflow.Load(cfg.StatePath)
+		}
 		if err != nil {
 			return errors.New("full analysis status unavailable")
 		}
@@ -300,6 +360,9 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		latest := status.Latest
 		if latest == nil {
+			if status.IntegrityFailure != "" {
+				return fmt.Errorf("full analysis archive integrity failed: %s", status.IntegrityFailure)
+			}
 			if status.Paused {
 				_, err := fmt.Fprintln(os.Stdout, "Full analysis paused; no completed full analysis yet.")
 				return err
@@ -310,7 +373,7 @@ func run(args []string, logger *slog.Logger) error {
 		if status.LastComplete != nil {
 			last = status.LastComplete.RunID
 		}
-		_, err = fmt.Fprintf(os.Stdout, "Latest full analysis: %s (%s)\nFailure: %s\nIntegrity: %s\nPaused: %t\nLast complete: %s\nRecommendations and orders: disabled\n", latest.RunID, latest.State, latest.FailureCode, status.IntegrityFailure, status.Paused, last)
+		_, err = fmt.Fprintf(os.Stdout, "Latest full analysis: %s (%s)\nFailure: %s\nIntegrity: %s\nPaused: %t\nLast complete: %s\nStorage: %s; compute: %s\nRecommendations and orders: disabled\n", latest.RunID, latest.State, latest.FailureCode, status.IntegrityFailure, status.Paused, last, status.StorageBackend, status.ComputeBackend)
 		return err
 	case "run":
 		status, err := app.NewService(cfg, collector, logger).Run(ctx, time.Now())
@@ -374,6 +437,9 @@ func run(args []string, logger *slog.Logger) error {
 		var snapshot app.PortfolioSnapshot
 		var err error
 		if *statementFile != "" || *openingFile != "" {
+			if pg != nil {
+				return errors.New("PostgreSQL archived workflow does not import owner report previews; use native mock preview only")
+			}
 			if *statementFile == "" || *openingFile == "" {
 				return errors.New("both statement-file and opening-file are required")
 			}
@@ -386,6 +452,8 @@ func run(args []string, logger *slog.Logger) error {
 				return readErr
 			}
 			snapshot, err = portfolio.SummaryWithReports(ctx, *runID, statement, opening, time.Now().UTC())
+		} else if pg != nil {
+			_, err = pg.PinnedStage(ctx, *runID, "PORTFOLIO", &snapshot)
 		} else if db == nil {
 			_, err = workflow.PinnedStage(cfg.StatePath, *runID, "PORTFOLIO", &snapshot)
 		} else {
@@ -394,11 +462,7 @@ func run(args []string, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		if !snapshot.ImportPreview && db != nil {
-			if _, err := saveSnapshot(ctx, db, snapshot); err != nil {
-				return err
-			}
-		}
+		// Pinned synthetic analysis is never promoted into canonical owner snapshots.
 		if *jsonOutput {
 			return json.NewEncoder(os.Stdout).Encode(snapshot)
 		}
@@ -430,7 +494,13 @@ func run(args []string, logger *slog.Logger) error {
 		if reader == nil {
 			return errors.New("bond analyze requires a completed capture")
 		}
-		result, err := (app.PortfolioService{Reader: reader}).AnalyzeBond(ctx, *runID, *isin)
+		var result app.BondResult
+		var err error
+		if pg != nil {
+			result, err = pg.PinnedBond(ctx, *runID, *isin)
+		} else {
+			result, err = (app.PortfolioService{Reader: reader}).AnalyzeBond(ctx, *runID, *isin)
+		}
 		if err != nil {
 			return err
 		}
@@ -476,7 +546,9 @@ func run(args []string, logger *slog.Logger) error {
 			return errors.New("native alerts require default screener filters; custom-filter alerts are not archived")
 		}
 		var result app.ScreenerSnapshot
-		if db == nil && reflect.DeepEqual(request.Filters, screener.DefaultFilters()) {
+		if pg != nil {
+			result, err = pg.PinnedScreen(ctx, request.RunID, request.Filters)
+		} else if reflect.DeepEqual(request.Filters, screener.DefaultFilters()) {
 			_, err = workflow.PinnedStage(cfg.StatePath, request.RunID, "SCREENER", &result)
 		} else {
 			result, err = (app.ScreenerService{Reader: reader, Config: cfg}).Screen(ctx, request.RunID, request.Filters)
@@ -522,7 +594,9 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		var preview app.ProposalPreview
 		var err error
-		if db == nil {
+		if pg != nil {
+			_, err = pg.PinnedStage(ctx, *runID, "PROPOSALS", &preview)
+		} else if db == nil {
 			_, err = workflow.PinnedStage(cfg.StatePath, *runID, "PROPOSALS", &preview)
 		} else {
 			preview, err = (app.ProposalService{Portfolio: app.PortfolioService{Reader: reader}, Screen: app.ScreenerService{Reader: reader, Config: cfg}, Research: app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview(ctx, *runID)
@@ -557,7 +631,9 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		var report app.MemoReport
 		var err error
-		if db == nil {
+		if pg != nil {
+			report, err = pg.PinnedMemo(ctx, *runID, *issuerRef)
+		} else if db == nil {
 			report, err = workflow.PinnedMemo(cfg.StatePath, *runID, *issuerRef)
 		} else {
 			portfolio := app.PortfolioService{Reader: reader}
@@ -578,7 +654,9 @@ func run(args []string, logger *slog.Logger) error {
 		if command == "issuers" {
 			var index app.DossierIndex
 			var err error
-			if db == nil {
+			if pg != nil {
+				_, err = pg.PinnedStage(ctx, *runID, "ISSUER_DOSSIERS", &index)
+			} else if db == nil {
 				_, err = workflow.PinnedStage(cfg.StatePath, *runID, "ISSUER_DOSSIERS", &index)
 			} else {
 				index, err = research.Index(ctx, *runID)
@@ -613,7 +691,9 @@ func run(args []string, logger *slog.Logger) error {
 		if command == "issuer source" {
 			var body []byte
 			var err error
-			if db == nil {
+			if pg != nil {
+				body, _, err = pg.PinnedSource(ctx, *runID, *issuerRef, *artifactID)
+			} else if db == nil {
 				body, _, err = workflow.PinnedSource(cfg.StatePath, *runID, *issuerRef, *artifactID)
 			} else {
 				body, _, err = research.Source(ctx, *runID, *issuerRef, *artifactID)
@@ -626,7 +706,9 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		var d app.IssuerDossier
 		var err error
-		if db == nil {
+		if pg != nil {
+			d, err = pg.PinnedDossier(ctx, *runID, *issuerRef)
+		} else if db == nil {
 			d, err = workflow.PinnedDossier(cfg.StatePath, *runID, *issuerRef)
 		} else {
 			d, err = research.Dossier(ctx, *runID, *issuerRef)
@@ -900,6 +982,10 @@ func openCapture(ctx context.Context, cfg config.Config, logger *slog.Logger) (*
 		db.Close()
 		return nil, ingest.Runner{}, errors.New("PostgreSQL connection failed")
 	}
+	if err := migrations.Ensure(ctx, db); err != nil {
+		db.Close()
+		return nil, ingest.Runner{}, errors.New("PostgreSQL migration integrity unavailable or legacy schema unverified")
+	}
 	runner := ingest.Runner{
 		Client: &connectors.LimitedClient{Client: connectors.NewSyntheticClient(), Policy: connectors.RetryPolicy{Attempts: 3, Timeout: 10 * time.Second, MinInterval: 20 * time.Millisecond, Backoff: 100 * time.Millisecond}},
 		Store:  store.New(db), Logger: logger, SafeConfig: cfg,
@@ -934,22 +1020,22 @@ func printStatus(status app.Status, asJSON bool) error {
 }
 
 func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *sql.DB, logger *slog.Logger) error {
-	service := app.NewService(cfg, collector, logger)
-	if _, err := service.Run(ctx, time.Now()); err != nil {
-		return err
-	}
 	var full *workflow.Service
+	var pg *workflow.PGService
 	var fullBusy atomic.Bool
 	var runDaily func(context.Context) error
 	if db != nil {
-		if err := analyzeCaptured(ctx, db, cfg, logger); err != nil {
-			return err
+		pg = workflow.NewPG(db, cfg, logger)
+		if _, err := pg.Run(ctx, time.Now().UTC()); err != nil {
+			logger.Error("initial_pg_full_analysis_failed", "code", "SYNTHETIC_PIPELINE_FAILED")
 		}
 		runDaily = func(ctx context.Context) error {
-			if _, err := service.Run(ctx, time.Now()); err != nil {
-				return err
+			if !fullBusy.CompareAndSwap(false, true) {
+				return errors.New("full analysis already running")
 			}
-			return analyzeCaptured(ctx, db, cfg, logger)
+			defer fullBusy.Store(false)
+			_, err := pg.Run(ctx, time.Now().UTC())
+			return err
 		}
 	} else {
 		full = workflow.New(cfg, logger)
@@ -971,22 +1057,49 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 	go schedule(ctx, cfg, runDaily, logger)
 	webServer := web.Server{StatePath: cfg.StatePath, AllowedHost: cfg.ListenAddress, Logger: logger}
 	if db != nil {
-		webServer.CaptureStatus = store.New(db).LatestStatus
-		portfolio := app.PortfolioService{Reader: store.New(db)}
-		webServer.PortfolioSummary = portfolio.Summary
-		webServer.BondAnalyze = portfolio.AnalyzeBond
-		webServer.Screen = (app.ScreenerService{Reader: store.New(db), Config: cfg}).Screen
-		research := app.DossierService{Reader: store.New(db), Evidence: app.NewSyntheticEvidence()}
-		webServer.DossierIndex = research.Index
-		webServer.Dossier = research.Dossier
-		webServer.DossierSource = func(ctx context.Context, runID, issuerRef, artifactID string) ([]byte, string, error) {
-			body, artifact, err := research.Source(ctx, runID, issuerRef, artifactID)
-			return body, artifact.MediaType, err
+		webServer.AnalysisStatus = func() (workflow.Status, error) { return pg.Status(ctx) }
+		webServer.AnalysisRuns = func() ([]workflow.Manifest, error) { return pg.ListRuns(ctx) }
+		webServer.AnalysisRun = func(runID string) (workflow.RunArchive, error) { return pg.LoadRun(ctx, runID) }
+		webServer.AnalysisCompare = func(left, right string) (workflow.RunComparison, error) { return pg.CompareRuns(ctx, left, right) }
+		webServer.CaptureStatus = func(ctx context.Context) (store.CycleStatus, error) {
+			reader, err := pg.CaptureReader(ctx, "")
+			if err != nil {
+				return store.CycleStatus{}, err
+			}
+			return reader.LatestStatus(ctx)
 		}
-		webServer.Proposals = (app.ProposalService{Portfolio: portfolio, Screen: app.ScreenerService{Reader: store.New(db), Config: cfg}, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview
-		screen := app.ScreenerService{Reader: store.New(db), Config: cfg}
-		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
-		webServer.Memo = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate
+		webServer.PortfolioSummary = func(ctx context.Context, runID string) (app.PortfolioSnapshot, error) {
+			var snapshot app.PortfolioSnapshot
+			_, err := pg.PinnedStage(ctx, runID, "PORTFOLIO", &snapshot)
+			return snapshot, err
+		}
+		webServer.BondAnalyze = pg.PinnedBond
+		webServer.Screen = pg.PinnedScreen
+		webServer.DossierIndex = func(ctx context.Context, runID string) (app.DossierIndex, error) {
+			var index app.DossierIndex
+			_, err := pg.PinnedStage(ctx, runID, "ISSUER_DOSSIERS", &index)
+			return index, err
+		}
+		webServer.Dossier = pg.PinnedDossier
+		webServer.DossierSource = pg.PinnedSource
+		webServer.Proposals = func(ctx context.Context, runID string) (app.ProposalPreview, error) {
+			var preview app.ProposalPreview
+			_, err := pg.PinnedStage(ctx, runID, "PROPOSALS", &preview)
+			return preview, err
+		}
+		webServer.Memo = pg.PinnedMemo
+		webServer.StartAnalysis = func() error {
+			if !fullBusy.CompareAndSwap(false, true) {
+				return errors.New("full analysis already running")
+			}
+			go func() {
+				defer fullBusy.Store(false)
+				if _, err := pg.Run(ctx, time.Now().UTC()); err != nil {
+					logger.Error("on_demand_pg_full_analysis_failed", "code", "SYNTHETIC_PIPELINE_FAILED")
+				}
+			}()
+			return nil
+		}
 	} else {
 		webServer.AnalysisStatus = func() (workflow.Status, error) { return workflow.Load(cfg.StatePath) }
 		webServer.AnalysisRuns = func() ([]workflow.Manifest, error) { return workflow.ListRuns(cfg.StatePath) }

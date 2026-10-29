@@ -68,6 +68,8 @@ type Status struct {
 	LastComplete     *Manifest `json:"last_complete,omitempty"`
 	IntegrityFailure string    `json:"integrity_failure,omitempty"`
 	Paused           bool      `json:"paused"`
+	StorageBackend   string    `json:"storage_backend,omitempty"`
+	ComputeBackend   string    `json:"compute_backend,omitempty"`
 }
 
 type Service struct {
@@ -444,6 +446,10 @@ func (s *Service) Restore(ctx context.Context) error {
 func (s *Service) persist(m Manifest) error { return write(Path(s.Config.StatePath), m) }
 
 func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
+	return s.run(ctx, asOf, "")
+}
+
+func (s *Service) run(ctx context.Context, asOf time.Time, assignedRunID string) (Manifest, error) {
 	if Paused(s.Config.StatePath) {
 		return Manifest{}, errors.New("full analysis paused by operator")
 	}
@@ -469,7 +475,12 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Manifest, error) {
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	started := time.Now().UTC()
-	runID := fmt.Sprintf("%d", started.UnixNano())
+	runID := assignedRunID
+	if runID == "" {
+		runID = fmt.Sprintf("%d", started.UnixNano())
+	} else if !validRunID(runID) {
+		return Manifest{}, errors.New("invalid assigned synthetic run ID")
+	}
 	frozenConfig := s.Config.AnalysisSnapshot()
 	configHash, err := digest(frozenConfig)
 	if err != nil {

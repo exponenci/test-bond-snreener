@@ -48,8 +48,11 @@ type RunPackage struct {
 }
 
 type RunArchive struct {
-	Manifest Manifest   `json:"manifest"`
-	Package  RunPackage `json:"package"`
+	Manifest              Manifest   `json:"manifest"`
+	Package               RunPackage `json:"package"`
+	StorageBackend        string     `json:"storage_backend,omitempty"`
+	ComputeBackend        string     `json:"compute_backend,omitempty"`
+	RequestedConfigSHA256 string     `json:"requested_config_sha256,omitempty"`
 }
 
 type StageComparison struct {
