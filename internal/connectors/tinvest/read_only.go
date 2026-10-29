@@ -42,9 +42,27 @@ type bearerTransport struct {
 	retryAfter time.Duration
 }
 
+type pinnedCredentialKey struct{}
+
+type pinnedCredential struct{ token string }
+
+func (a *ReadOnlyAdapter) pinCredential(ctx context.Context) (context.Context, error) {
+	if a == nil || a.auth == nil || a.auth.token == nil {
+		return nil, ErrReadOnlyDisabled
+	}
+	token, err := a.auth.token(ctx)
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return nil, ErrReadOnlyInterrupted
+	}
+	if err != nil || token == "" || len(token) > 8192 || strings.ContainsAny(token, " \t\r\n") {
+		return nil, ErrReadOnlyAuth
+	}
+	return context.WithValue(ctx, pinnedCredentialKey{}, pinnedCredential{token: token}), nil
+}
+
 func readOnlyPath(path string) bool {
 	switch path {
-	case accountsPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
+	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
 		return true
 	default:
 		return false
@@ -55,7 +73,13 @@ func (t *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil || req.Method != http.MethodPost || req.URL.Scheme != "https" || req.URL.Host != "invest-public-api.tbank.ru" || req.URL.RawQuery != "" || req.URL.User != nil || !readOnlyPath(req.URL.Path) {
 		return nil, ErrReadOnlyDisabled
 	}
-	token, err := t.token(req.Context())
+	var token string
+	var err error
+	if pinned, ok := req.Context().Value(pinnedCredentialKey{}).(pinnedCredential); ok {
+		token = pinned.token
+	} else {
+		token, err = t.token(req.Context())
+	}
 	if err != nil || token == "" || len(token) > 8192 || strings.ContainsAny(token, " \t\r\n") {
 		return nil, ErrReadOnlyAuth
 	}
@@ -203,6 +227,11 @@ func (a *ReadOnlyAdapter) CollectBundle(ctx context.Context, uid string, from, t
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	var err error
+	ctx, err = a.pinCredential(ctx)
+	if err != nil {
+		return ReadOnlyBundle{}, err
+	}
 	upper := a.clock().UTC().Add(20 * time.Second)
 	accounts, err := a.collectBounded(ctx, upper, 2*time.Minute)
 	if err != nil {

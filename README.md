@@ -117,6 +117,8 @@ M1f adds an explicitly guarded **synthetic coverage probe** for three invented o
 
 M1g adds a separate **disabled authenticated read transport** for the documented T-Invest REST methods, exercised only through fake HTTP/token tests. It has a pinned HTTPS origin, no order methods, no CLI/browser live invocation, and no owner-data persistence. Any future bounded coverage result still remains `COVERAGE_UNKNOWN` and non-decision-grade. Real response defaults, token scope, history, quotas and rights require verification before enabling it. See [M1g read-only adapter](docs/m1g-readonly-adapter.md).
 
+M1h extends that unactivated adapter with a mock-backed capability observation for token-visible `GetAccounts(ALL)`, user-level `GetInfo`, and observed `GetUserTariff` unary limits. It compares an explicitly supplied open/closed ordinary roster in memory and returns only sanitized counts, source hashes/times, and gaps. A matching roster does not prove all owner accounts, closed-account history, per-bond eligibility, or stable quotas. It does not enter CLI/browser owner analysis, canonical/PG storage, proposals or orders; decisions remain disabled. See [M1h account capabilities](docs/m1h-account-capabilities.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

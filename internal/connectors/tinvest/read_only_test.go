@@ -77,6 +77,39 @@ func TestReadOnlyBundleFakeTransportAndCompletionTime(t *testing.T) {
 	}
 }
 
+func TestReadOnlyBundlePinsCredentialAcrossSources(t *testing.T) {
+	issued, requests := 0, 0
+	a := newReadOnlyAdapter(func(context.Context) (string, error) {
+		issued++
+		if issued == 1 {
+			return "first-mock-token", nil
+		}
+		return "second-mock-token", nil
+	}, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		if req.Header.Get("Authorization") != "Bearer first-mock-token" {
+			t.Error("account/bond cycle changed credential")
+		}
+		var body map[string]any
+		if json.NewDecoder(req.Body).Decode(&body) != nil {
+			t.Fatal("bad request body")
+		}
+		account, _ := body["accountId"].(string)
+		cursor, _ := body["cursor"].(string)
+		var raw string
+		var status int
+		if strings.HasSuffix(req.URL.Path, "/GetAccounts") || strings.HasSuffix(req.URL.Path, "/GetPositions") || strings.HasSuffix(req.URL.Path, "/GetOrders") || strings.HasSuffix(req.URL.Path, "/GetOperationsByCursor") {
+			raw, status = baseFixture(req.URL.Path, account, cursor)
+		} else {
+			raw, status = bondResponse(req.URL.Path, body)
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(raw)), Request: req}, nil
+	}), advancingClock(testNow, 100*time.Millisecond))
+	if _, err := a.CollectBundle(context.Background(), "synthetic-bond-1", bondFrom, bondTo); err != nil || issued != 1 || requests != 17 {
+		t.Fatalf("bundle credential not pinned: issued=%d requests=%d err=%v", issued, requests, err)
+	}
+}
+
 func TestReadOnlyTransportRedactsAndRejectsUnsafe(t *testing.T) {
 	if _, err := NewReadOnlyAdapter(func(context.Context) (string, error) { return "x", nil }, false); !errors.Is(err, ErrReadOnlyDisabled) {
 		t.Fatal(err)

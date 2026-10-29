@@ -21,6 +21,8 @@ import (
 const (
 	SchemaVersion     = 1
 	accountsPath      = "/rest/tinkoff.public.invest.api.contract.v1.UsersService/GetAccounts"
+	infoPath          = "/rest/tinkoff.public.invest.api.contract.v1.UsersService/GetInfo"
+	tariffPath        = "/rest/tinkoff.public.invest.api.contract.v1.UsersService/GetUserTariff"
 	positionsPath     = "/rest/tinkoff.public.invest.api.contract.v1.OperationsService/GetPositions"
 	operationsPath    = "/rest/tinkoff.public.invest.api.contract.v1.OperationsService/GetOperationsByCursor"
 	ordersPath        = "/rest/tinkoff.public.invest.api.contract.v1.OrdersService/GetOrders"
@@ -89,7 +91,7 @@ func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(
 
 func (p *Probe) post(ctx context.Context, path, accountID, cursor string, body any) (RawPage, error) {
 	switch path {
-	case accountsPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
+	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
 	default:
 		return RawPage{}, ErrOfflineOnly
 	}

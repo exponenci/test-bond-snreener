@@ -188,6 +188,8 @@ M1f adds a separate guarded, loopback-only synthetic T-Invest coverage probe for
 
 M1g builds a separate, disabled authenticated read-transport contract for the official T-Invest HTTPS REST origin. Fake transport/token tests exercise bounded collection and redacted coverage without opening a live route or persisting owner bytes. Real-token default-field interoperability, full roster/history, token scope, observed GetUserTariff and rate limits, rights, encrypted retention, and point-in-time publication policy remain promotion gates. See [M1g adapter operation](m1g-readonly-adapter.md).
 
+M1h adds an in-memory, fake-transport capability envelope for `GetAccounts(ALL)`, `GetInfo` and `GetUserTariff` with one pinned credential per cycle, explicit open/closed roster comparison, exact quota-field parsing, source hashes/times and sanitized diagnostics. Token visibility does not establish every owner account or complete closed-account history; user qualification/test access cannot establish per-bond eligibility, and observed quotas are not a safe pacing policy. Omitted defaults fail closed until live response behavior is verified. No owner CLI/browser route, canonical/PG publication, recommendation or order path is added. See [M1h operation](m1h-account-capabilities.md).
+
 Every milestone includes schema migrations, fixtures, metrics, structured/redacted logs, provenance, operator documentation, and failure-mode tests. Maintain an assumption register and architecture decision log. Benchmark before adding caches, services, streaming, or specialized databases.
 
 ## Explicitly deferred
