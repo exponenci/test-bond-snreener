@@ -31,6 +31,11 @@ const (
 	Operation             FactKind = "operation"
 	Position              FactKind = "position"
 	PendingOrder          FactKind = "pending_order"
+	BondUniverse          FactKind = "bond_universe"
+	OrderBook             FactKind = "order_book"
+	Liquidity             FactKind = "liquidity"
+	BenchmarkCurve        FactKind = "benchmark_curve"
+	SourceCoverage        FactKind = "source_coverage"
 )
 
 var validKinds = map[FactKind]bool{
@@ -38,6 +43,7 @@ var validKinds = map[FactKind]bool{
 	Issuer: true, RiskGroup: true, IssuerGroupMembership: true, Guarantor: true,
 	Price: true, Calendar: true, Account: true, Cash: true, Operation: true, Position: true,
 	PendingOrder: true,
+	BondUniverse: true, OrderBook: true, Liquidity: true, BenchmarkCurve: true, SourceCoverage: true,
 }
 
 type SourceSpec struct {

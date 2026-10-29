@@ -318,6 +318,10 @@ func (s PortfolioService) AnalyzeBond(ctx context.Context, runID, isin string) (
 	if err != nil {
 		return BondResult{}, err
 	}
+	return analyzeBondInCapture(capture, facts, hash, isin)
+}
+
+func analyzeBondInCapture(capture store.CaptureRecord, facts []store.Fact, hash, isin string) (BondResult, error) {
 	result := BondResult{CaptureRunID: capture.Cycle.RunID, FactSetSHA256: hash, EngineVersion: PortfolioEngineVersion, ISIN: isin, State: "UNSUPPORTED"}
 	var instrument string
 	for _, f := range facts {

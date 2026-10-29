@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// M3 is a read-only research contract. Monetary values are integer kopecks.
+message ScreenerSnapshot {
+  string capture_run_id = 1;
+  string capture_as_of_utc = 2;
+  string capture_input_sha256 = 3;
+  string fact_set_sha256 = 4;
+  string engine_version = 5;
+  bool synthetic = 6;
+  string coverage_state = 7;
+  repeated string coverage_limitations = 8;
+  int32 inventory_count = 9;
+  int32 screen_eligible_count = 10;
+  bool recommendations_allowed = 11;
+  ScreenerFilters filters = 12;
+  repeated ScreenerRow rows = 13;
+  string portfolio_rate_risk_state = 14;
+  string capture_config_sha256 = 15;
+  string analysis_input_sha256 = 16;
+  string view_input_sha256 = 17;
+  string decision_horizon = 18;
+  int64 commission_bps = 19;
+  int64 estimated_coupon_tax_bps = 20;
+  string assumption_state = 21;
+  bool historical_as_of_only = 22;
+}
+
+message ScreenerFilters {
+  string currency = 1;
+  string coupon_type = 2;
+  repeated string ratings = 3;
+  optional int32 max_maturity_days = 4;
+  optional string max_duration_years = 5;
+  optional int64 max_lot_kopecks = 6;
+  optional int64 min_turnover_lots = 7;
+  optional int32 max_zero_trade_days = 8;
+  optional int64 max_group_weight_bps = 9;
+  optional int64 max_quote_age_seconds = 10;
+  optional int32 max_curve_age_days = 11;
+  optional int32 max_liquidity_age_days = 12;
+  optional int64 max_participation_bps = 13;
+  optional int64 max_liquidation_days = 14;
+}
+
+message ScreenerRow {
+  string instrument_ref = 1;
+  string isin = 2;
+  string currency = 3;
+  string coupon_type = 4;
+  string issuer_group_ref = 5;
+  string maturity_date = 6;
+  bool qualified_only = 7;
+  bool screen_eligible = 8;
+  int32 rank = 9;
+  repeated string exclusion_codes = 10;
+  repeated string warning_codes = 11;
+  optional int64 ask_kopecks_per_bond = 12;
+  optional int64 bid_kopecks_per_bond = 13;
+  optional int64 ask_depth_lots = 14;
+  optional int64 bid_depth_lots = 15;
+  optional int64 lot_size = 16;
+  optional string ask_observed_at_utc = 17;
+  string ask_source_fact_id = 18;
+  optional string ytw_decimal = 19;
+  optional string modified_duration_years = 20;
+  optional int64 dv01_kopecks_per_lot = 21;
+  string maturity_bucket = 22;
+  string duration_bucket = 23;
+  string curve_state = 24;
+  optional string duration_matched_yield_gap_bps = 25;
+  string curve_method = 26;
+  string curve_fit_residual_state = 27;
+  optional string illustrative_hold_yield_bps = 28;
+  bool tax_model_incomplete = 29;
+  optional int64 immediate_round_trip_friction_kopecks_per_lot = 30;
+  string analytics_reason = 31;
+  optional int64 estimated_liquidation_days = 32;
+}
+
+message ScreenAlert {
+  string code = 1;
+  string severity = 2;
+  string evidence = 3;
+  string policy_effect = 4;
+  string capture_run_id = 5;
+  string lookback = 6;
+  string threshold = 7;
+  string coverage = 8;
+  string cooldown = 9;
+  string version = 10;
+  bool synthetic = 11;
+}

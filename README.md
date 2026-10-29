@@ -87,6 +87,8 @@ M1 adds optional PostgreSQL-backed synthetic capture with immutable raw pages, p
 
 M2 adds a capture-pinned synthetic portfolio ledger, fixed-rate RUB cash-flow and yield engine, account-report preview adapters, and matching CLI/browser portfolio views. See [M2 ledger and bond-math operation](docs/m2-ledger-and-bond-math.md). The M1 fixture intentionally remains unreconciled and its bond lacks complete redemption terms; no recommendation is enabled.
 
+M3 adds a six-bond **partial synthetic** universe, order-book/liquidity and curve facts, a capture-pinned deterministic screen, reason codes, and CLI/browser/CSV views. See [M3 universe and screener operation](docs/m3-universe-and-screening.md). This is research only: it neither proves live market coverage nor enables recommendations.
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

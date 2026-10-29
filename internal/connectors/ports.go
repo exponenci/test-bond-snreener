@@ -11,23 +11,28 @@ import (
 type Resource string
 
 const (
-	Accounts      Resource = "accounts"
-	Cash          Resource = "cash"
-	Positions     Resource = "positions"
-	Operations    Resource = "operations"
-	PendingOrders Resource = "pending_orders"
-	Instruments   Resource = "instruments"
-	Identifiers   Resource = "identifiers"
-	BondTerms     Resource = "bond_terms"
-	BondEvents    Resource = "bond_events"
-	Issuers       Resource = "issuers"
-	IssuerGroups  Resource = "issuer_groups"
-	Prices        Resource = "prices"
-	Calendars     Resource = "calendars"
+	Accounts       Resource = "accounts"
+	Cash           Resource = "cash"
+	Positions      Resource = "positions"
+	Operations     Resource = "operations"
+	PendingOrders  Resource = "pending_orders"
+	Instruments    Resource = "instruments"
+	Identifiers    Resource = "identifiers"
+	BondTerms      Resource = "bond_terms"
+	BondEvents     Resource = "bond_events"
+	Issuers        Resource = "issuers"
+	IssuerGroups   Resource = "issuer_groups"
+	Prices         Resource = "prices"
+	Calendars      Resource = "calendars"
+	BondUniverse   Resource = "bond_universe"
+	OrderBooks     Resource = "order_books"
+	Liquidity      Resource = "liquidity"
+	BenchmarkCurve Resource = "benchmark_curve"
+	SourceCoverage Resource = "source_coverage"
 )
 
 var AccountResources = []Resource{Cash, Positions, Operations, PendingOrders}
-var MarketResources = []Resource{Instruments, Identifiers, BondTerms, BondEvents, Issuers, IssuerGroups, Prices, Calendars}
+var MarketResources = []Resource{Instruments, Identifiers, BondTerms, BondEvents, Issuers, IssuerGroups, Prices, Calendars, BondUniverse, OrderBooks, Liquidity, BenchmarkCurve, SourceCoverage}
 
 type Request struct {
 	Resource   Resource

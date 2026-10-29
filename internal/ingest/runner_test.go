@@ -92,6 +92,43 @@ func TestReplayOrdersMultipleVersionsOfOneKey(t *testing.T) {
 	}
 }
 
+type correctedInstrumentClient struct{ connectors.Client }
+
+func (c correctedInstrumentClient) Fetch(ctx context.Context, req connectors.Request) (connectors.Page, error) {
+	page, err := c.Client.Fetch(ctx, req)
+	if err != nil || req.Resource != connectors.Instruments {
+		return page, err
+	}
+	facts, err := connectors.Decode(page.Raw)
+	if err != nil {
+		return page, err
+	}
+	corrected := facts[0]
+	corrected.Version = 2
+	corrected.Payload = json.RawMessage(`{"instrument_ref":"bond-1","issuer_ref":"issuer-1","kind":"BOND","currency":"RUB","synthetic":true,"correction_note":"version-two"}`)
+	facts = append(facts, corrected)
+	page.Raw, err = json.Marshal(connectors.Envelope{Fixture: connectors.SyntheticSource, Facts: facts})
+	return page, err
+}
+
+func TestRunnerAcceptsVersionedCorrectionOnOnePage(t *testing.T) {
+	repo := &memoryRepository{}
+	runner := Runner{Client: correctedInstrumentClient{connectors.NewSyntheticClient()}, Store: repo, SafeConfig: map[string]any{"mode": "mock"}}
+	status, err := runner.Run(context.Background(), "correction-cycle", time.Date(2026, 10, 29, 8, 0, 0, 0, time.UTC))
+	if err != nil || status.Latest.State != "MOCK_ONLY" {
+		t.Fatalf("correction capture: %+v %v", status, err)
+	}
+	versions := 0
+	for _, f := range repo.facts {
+		if f.Kind == store.Instrument && f.EntityKey == "bond-1" {
+			versions++
+		}
+	}
+	if versions != 2 {
+		t.Fatalf("stored %d correction versions", versions)
+	}
+}
+
 func TestPageIdentitySeparatesProviders(t *testing.T) {
 	a := pageID("same-run", connectors.Request{Resource: connectors.Prices, Provider: "synthetic-broker"})
 	b := pageID("same-run", connectors.Request{Resource: connectors.Prices, Provider: "synthetic-exchange"})
@@ -144,10 +181,10 @@ func TestSyntheticCycleIsCompleteButNeverDecisionReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Latest.State != "MOCK_ONLY" || status.Latest.DecisionReady || status.Latest.RecommendationsAllowed || status.SourceCount != 17 || status.CompleteSourceCount != 17 {
+	if status.Latest.State != "MOCK_ONLY" || status.Latest.DecisionReady || status.Latest.RecommendationsAllowed || status.SourceCount != 22 || status.CompleteSourceCount != 22 {
 		t.Fatalf("unexpected capture state: %+v", status)
 	}
-	if len(repo.pages) != 18 { // Two pages of operations for the first account.
+	if len(repo.pages) != 23 { // Two pages of operations for the first account.
 		t.Fatalf("missing captured pages: %d", len(repo.pages))
 	}
 	if err := runner.ValidateReplay(context.Background(), "cycle-1"); err != nil {
@@ -188,7 +225,51 @@ func TestInterruptedCycleResumesFromCheckpoint(t *testing.T) {
 	}
 	runner.Client = connectors.NewSyntheticClient()
 	status, err := runner.Run(context.Background(), "resume-1", asOf)
-	if err != nil || status.Latest.State != "MOCK_ONLY" || len(repo.pages) != 18 {
+	if err != nil || status.Latest.State != "MOCK_ONLY" || len(repo.pages) != 23 {
 		t.Fatalf("resume failed: status=%+v pages=%d err=%v", status, len(repo.pages), err)
+	}
+}
+
+func TestSyntheticCaptureRejectsFutureFixture(t *testing.T) {
+	repo := &memoryRepository{}
+	runner := Runner{Client: connectors.NewSyntheticClient(), Store: repo}
+	beforeRetrieval := time.Date(2026, 10, 28, 10, 0, 30, 0, time.UTC)
+	if _, err := runner.Run(context.Background(), "future-fixture", beforeRetrieval); err == nil {
+		t.Fatal("capture accepted a fixture retrieved after its as-of")
+	}
+	if repo.state != "FAILED" || len(repo.pages) != 0 {
+		t.Fatalf("future fixture should fail without storing pages: state=%s pages=%d", repo.state, len(repo.pages))
+	}
+}
+
+func TestUniverseCoverageValidationBlocksInventedAvailability(t *testing.T) {
+	observed := time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC)
+	makeFact := func(payload string) connectors.Fact {
+		return connectors.Fact{Kind: connectors.BondUniverse, Key: "bond-x", Version: 1, EffectiveFrom: observed, ObservedAt: observed, PublishedAt: &observed, Payload: json.RawMessage(payload)}
+	}
+	request := connectors.Request{Resource: connectors.BondUniverse}
+	roster := []string{"synthetic-account-a"}
+	if err := validatePage(request, []connectors.Fact{makeFact(`{"instrument_ref":"bond-x","accessible_account_refs":["synthetic-account-b"],"required_qualification":"NONE","trading_status":"TRADING","synthetic":true}`)}, roster); err == nil {
+		t.Fatal("universe accepted account outside captured roster")
+	}
+	if err := validatePage(request, []connectors.Fact{makeFact(`{"instrument_ref":"bond-x","accessible_account_refs":["synthetic-account-a"],"required_qualification":"NONE","trading_status":"TRADING","synthetic":false}`)}, roster); err == nil {
+		t.Fatal("unlabeled mock universe accepted")
+	}
+	if err := validatePage(connectors.Request{Resource: connectors.SourceCoverage}, nil, roster); err == nil {
+		t.Fatal("empty source coverage accepted")
+	}
+}
+
+func TestNormalizationRejectsFuturePublication(t *testing.T) {
+	retrieved := time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC)
+	future := retrieved.Add(time.Minute)
+	f := connectors.Fact{Kind: connectors.BenchmarkCurve, Key: "tenor-1", Version: 1, EffectiveFrom: retrieved, ObservedAt: retrieved, PublishedAt: &future, Payload: json.RawMessage(`{"tenor_days":365,"yield_bps":800,"synthetic":true}`)}
+	raw, err := json.Marshal(connectors.Envelope{Fixture: connectors.SyntheticSource, Facts: []connectors.Fact{f}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = normalize("future-publication", connectors.Request{Resource: connectors.BenchmarkCurve, Provider: connectors.SyntheticSource}, connectors.Page{Raw: raw, Source: connectors.SyntheticSource, Retrieved: retrieved}, []connectors.Fact{f})
+	if err == nil {
+		t.Fatal("future publication normalized")
 	}
 }

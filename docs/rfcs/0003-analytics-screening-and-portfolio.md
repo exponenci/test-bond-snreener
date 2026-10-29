@@ -66,3 +66,11 @@ Concentration is aggregated by legal issuer, economic group, guarantor, sector, 
 - Yield and duration are compared with an independent implementation and investigated outside declared tolerance.
 - Invariants include cash-flow conservation, monotonic price/yield behavior for plain bonds, and portfolio totals matching positions.
 - Replacement proposals beat hold/cash/OFZ alternatives after costs under the stated objective and obey limits after lot rounding.
+
+## M3 synthetic implementation boundary
+
+The first M3 screen is a read-only, synthetic research view. It inventories captured bonds, including excluded and unsupported issues, but its six-bond fixture does not prove complete live T-Invest/MOEX coverage. Source coverage and investor eligibility remain separate from analytics support. Qualified-investor and test-restricted issues are visible but do not pass the eligibility screen without owner status verification.
+
+The first curve diagnostic interpolates a single dated/versioned synthetic CBR-style OFZ zero-curve tenor table. Coupon-bond YTM minus this duration-matched zero yield is labeled a *yield gap*, not a Z-spread or pure credit spread. Fit residual is unavailable because no issue-level OFZ fit has yet been performed; live decision-grade use still requires the eligible liquid-OFZ curve and diagnostics described above.
+
+M3 does not combine a current bid-side exit cost with a contractual YTW path. Its provisional ranking, only for fixed-rate bonds with a complete cash-flow path ending within the owner's horizon and no uncertain offer, solves an illustrative hold yield from one-lot buyer cash flows after the buy fee and provisional coupon-only tax. It is not a verified after-tax return. Current bid/ask plus both operation fees is a separate immediate one-lot friction diagnostic. Horizon exit pricing, scenario trading benefit, capital-gain tax, and portfolio constraint satisfaction belong to M5. No M3 screen result is a trade recommendation.

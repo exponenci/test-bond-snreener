@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/store"
 )
@@ -24,7 +25,7 @@ var home = template.Must(template.New("home").Parse(`<!doctype html>
 <h2>Data gaps</h2><ul>{{range .Status.DataGaps}}<li>{{.}}</li>{{end}}</ul>
 {{else}}<p class="notice">No completed run is available. Use <code>bondctl run</code> or inspect server logs.</p>{{end}}
 {{if .CaptureAvailable}}<h2>Durable capture</h2><p>Latest: {{.Capture.Latest.State}} ({{.Capture.CompleteSourceCount}}/{{.Capture.SourceCount}} sources). Decision ready: no.</p>{{if .Capture.LastComplete}}<p>Last complete: <code>{{.Capture.LastComplete.RunID}}</code>; stale beyond 24 hours: {{.Capture.LastCompleteStale}}.</p>{{end}}{{end}}
-<p><a href="/portfolio">Portfolio</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
+	<p><a href="/portfolio">Portfolio</a> · <a href="/screener">Screener</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
 
 func rub(n *int64) string {
 	if n == nil {
@@ -82,10 +83,12 @@ type Server struct {
 	CaptureStatus    func(context.Context) (store.CycleStatus, error)
 	PortfolioSummary func(context.Context, string) (app.PortfolioSnapshot, error)
 	BondAnalyze      func(context.Context, string, string) (app.BondResult, error)
+	Screen           func(context.Context, string, screener.Filters) (app.ScreenerSnapshot, error)
 }
 
 func (s Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerScreener(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"alive":true}`))

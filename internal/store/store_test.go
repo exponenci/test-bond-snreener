@@ -78,7 +78,7 @@ func testDB(t *testing.T) *sql.DB {
 	if _, err := db.Exec(`SET search_path TO ` + schema); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"0001_foundation.up.sql", "0002_ingestion.up.sql"} {
+	for _, name := range []string{"0001_foundation.up.sql", "0002_ingestion.up.sql", "0003_portfolio_analysis.up.sql", "0004_market_sources.up.sql"} {
 		body, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

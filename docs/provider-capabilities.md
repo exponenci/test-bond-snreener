@@ -6,6 +6,8 @@
 
 M1 adds durable synthetic two-account capture and replay. This exercises connector and storage behavior only; every live capability in the table remains unverified.
 
+M3 extends the synthetic capture with six hypothetical accessible bonds, per-bond qualification/trading flags, bid/ask depth, 20-day liquidity windows, and three hypothetical curve tenors. Its `SYNTHETIC_PARTIAL` coverage marker explicitly means neither the live T-Invest accessible inventory nor the complete MOEX bond universe has been checked. Unknown owner qualification/test status and absent bid/ask remain blocking gaps, not inferred permission or executable prices. Apply migration `0004_market_sources.up.sql` after migration 0003 before running this fixture with PostgreSQL.
+
 This is a checklist for the M0 provider spike, not a claim that a source is complete or licensed for production. Record each probe's request shape, observation time, response checksum or redacted fixture, provider documentation version, and unresolved issue. Never place a token, account identifier, personal data, or unredacted sensitive response in this file.
 
 | Capability | Intended source | Current proof | Required live check and fallback |

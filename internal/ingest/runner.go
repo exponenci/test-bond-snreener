@@ -17,7 +17,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/store"
 )
 
-const EngineVersion = "m1-synthetic-v1"
+const EngineVersion = "m3-synthetic-v1"
 
 type Repository interface {
 	StartCycle(context.Context, store.Manifest) error
@@ -143,6 +143,10 @@ func (r Runner) Run(ctx context.Context, runID string, asOf time.Time) (store.Cy
 				r.failCycle(runID, "COVERAGE_MISMATCH")
 				return store.CycleStatus{}, err
 			}
+			if page.Retrieved.After(asOf) {
+				r.failCycle(runID, "FUTURE_FIXTURE_PAGE")
+				return store.CycleStatus{}, errors.New("synthetic fixture was retrieved after capture as-of")
+			}
 			stored, canonical, err := normalize(runID, req, page, facts)
 			if err != nil {
 				r.failCycle(runID, "NORMALIZATION_FAILED")
@@ -188,16 +192,52 @@ func (r Runner) failCycle(runID, code string) {
 }
 
 func validatePage(req connectors.Request, facts []connectors.Fact, roster []string) error {
+	if (req.Resource == connectors.BondUniverse || req.Resource == connectors.BenchmarkCurve || req.Resource == connectors.SourceCoverage) && len(facts) == 0 {
+		return errors.New("required market source has no coverage facts")
+	}
+	seenKeys := make(map[string]bool, len(facts))
 	for _, f := range facts {
 		if f.Kind != req.Resource {
 			return errors.New("fixture resource mismatch")
 		}
+		if (req.Resource == connectors.BondUniverse || req.Resource == connectors.OrderBooks || req.Resource == connectors.Liquidity || req.Resource == connectors.BenchmarkCurve || req.Resource == connectors.SourceCoverage) && seenKeys[f.Key] {
+			return errors.New("duplicate fixture entity key on one page")
+		}
+		seenKeys[f.Key] = true
 		if req.AccountRef != "" {
 			var identity struct {
 				AccountRef string `json:"account_ref"`
 			}
 			if err := json.Unmarshal(f.Payload, &identity); err != nil || identity.AccountRef != req.AccountRef {
 				return errors.New("account fixture identity mismatch")
+			}
+		}
+		if req.Resource == connectors.BondUniverse {
+			var item struct {
+				InstrumentRef string   `json:"instrument_ref"`
+				Accounts      []string `json:"accessible_account_refs"`
+				Qualification string   `json:"required_qualification"`
+				TradingStatus string   `json:"trading_status"`
+				Synthetic     bool     `json:"synthetic"`
+			}
+			if err := json.Unmarshal(f.Payload, &item); err != nil || item.InstrumentRef != f.Key || len(item.Accounts) == 0 || !item.Synthetic || item.Qualification == "" || item.TradingStatus == "" {
+				return errors.New("invalid synthetic universe fact")
+			}
+			for _, account := range item.Accounts {
+				if !containsAccount(roster, account) {
+					return errors.New("universe fact references account outside capture roster")
+				}
+			}
+		}
+		if req.Resource == connectors.SourceCoverage {
+			var coverage struct {
+				Scope      string `json:"scope"`
+				State      string `json:"coverage_state"`
+				TotalKnown bool   `json:"total_count_known"`
+				Synthetic  bool   `json:"synthetic"`
+			}
+			if err := json.Unmarshal(f.Payload, &coverage); err != nil || coverage.Scope != f.Key || coverage.State != "SYNTHETIC_PARTIAL" || coverage.TotalKnown || !coverage.Synthetic {
+				return errors.New("invalid synthetic source coverage marker")
 			}
 		}
 	}
@@ -218,6 +258,15 @@ func validatePage(req connectors.Request, facts []connectors.Fact, roster []stri
 	return nil
 }
 
+func containsAccount(roster []string, account string) bool {
+	for _, known := range roster {
+		if account == known {
+			return true
+		}
+	}
+	return false
+}
+
 func normalize(runID string, req connectors.Request, page connectors.Page, facts []connectors.Fact) (store.Page, []store.Fact, error) {
 	if page.Source != connectors.SyntheticSource || req.Provider != page.Source || page.Retrieved.IsZero() {
 		return store.Page{}, nil, errors.New("unverified source or retrieval time")
@@ -236,6 +285,9 @@ func normalize(runID string, req connectors.Request, page connectors.Page, facts
 		}
 		if f.PublishedAt == nil {
 			return store.Page{}, nil, errors.New("publication time unavailable")
+		}
+		if f.ObservedAt.After(page.Retrieved) || f.PublishedAt.After(page.Retrieved) || (f.EffectiveTo != nil && !f.EffectiveTo.After(f.EffectiveFrom)) {
+			return store.Page{}, nil, errors.New("fixture temporal provenance is invalid")
 		}
 		canonical := store.Fact{
 			Kind: kind, EntityKey: f.Key, Version: strconv.Itoa(f.Version), Source: string(req.Resource), Provider: page.Source, AccountRef: req.AccountRef,
@@ -295,6 +347,16 @@ func factKind(resource connectors.Resource) (store.FactKind, error) {
 		return store.Price, nil
 	case connectors.Calendars:
 		return store.Calendar, nil
+	case connectors.BondUniverse:
+		return store.BondUniverse, nil
+	case connectors.OrderBooks:
+		return store.OrderBook, nil
+	case connectors.Liquidity:
+		return store.Liquidity, nil
+	case connectors.BenchmarkCurve:
+		return store.BenchmarkCurve, nil
+	case connectors.SourceCoverage:
+		return store.SourceCoverage, nil
 	default:
 		return "", errors.New("unknown fixture fact kind")
 	}

@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/ledger"
 	"github.com/sigaziev/bond-screener/internal/store"
@@ -64,5 +66,27 @@ func TestPortfolioUnknownBasisVisibleInBrowserAndAPI(t *testing.T) {
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/portfolio", nil))
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"cost_basis_kopecks":null`) {
 		t.Fatalf("API: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestScreenBrowserJSONAndCSVShareDisplayedRows(t *testing.T) {
+	snapshot := app.ScreenerSnapshot{CaptureRunID: "capture-1", CaptureAsOf: time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC), CoverageState: "SYNTHETIC_PARTIAL", InventoryCount: 2, EligibleCount: 1, Rows: []screener.Row{{Candidate: screener.Candidate{ISIN: "AAAA", InstrumentRef: "a"}, Eligible: true}, {Candidate: screener.Candidate{ISIN: "BBBB", InstrumentRef: "b"}, Reasons: []screener.Reason{screener.QuoteMissing}}}}
+	server := Server{StatePath: filepath.Join(t.TempDir(), "status.json"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Screen: func(context.Context, string, screener.Filters) (app.ScreenerSnapshot, error) { return snapshot, nil }}
+	query := "?run_id=capture-1&include_excluded=false&sort=isin"
+	for _, tc := range []struct{ path, needle, absent string }{
+		{"/screener" + query, "AAAA", "BBBB"},
+		{"/api/screener" + query, `"isin":"AAAA"`, `"isin":"BBBB"`},
+		{"/screener.csv" + query, "AAAA", "BBBB"},
+	} {
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), tc.needle) || strings.Contains(response.Body.String(), tc.absent) {
+			t.Fatalf("%s: %d %s", tc.path, response.Code, response.Body.String())
+		}
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/alerts", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "UNIVERSE_COVERAGE_INCOMPLETE") {
+		t.Fatalf("alerts %d %s", response.Code, response.Body.String())
 	}
 }

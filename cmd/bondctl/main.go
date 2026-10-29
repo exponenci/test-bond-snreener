@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/connectors"
@@ -33,7 +35,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze> [-config path] [-json]")
+		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond") && len(args) > 1 {
@@ -47,6 +49,24 @@ func run(args []string, logger *slog.Logger) error {
 	isin := flags.String("isin", "", "ISIN for bond analysis")
 	statementFile := flags.String("statement-file", "", "synthetic operation CSV for one-time preview")
 	openingFile := flags.String("opening-file", "", "synthetic opening CSV for one-time preview")
+	screenCSV := flags.Bool("csv", false, "export displayed screener rows as CSV")
+	sortBy := flags.String("sort", "score", "screener sort: score, isin, duration, maturity")
+	compare := flags.String("compare", "", "comma-separated ISINs to compare")
+	includeExcluded := flags.Bool("include-excluded", true, "show excluded inventory rows")
+	currency := flags.String("currency", "RUB", "screener currency filter")
+	couponType := flags.String("coupon-type", "FIXED", "screener coupon-type filter")
+	ratings := flags.String("ratings", "", "comma-separated accepted rating labels")
+	maxMaturityDays := flags.Int64("max-maturity-days", 0, "maximum maturity in days")
+	maxDurationYears := flags.Float64("max-duration-years", 0, "maximum modified duration in years")
+	maxLotKopecks := flags.Int64("max-lot-kopecks", 0, "maximum one-lot ask cost in kopecks")
+	minTurnoverLots := flags.Int64("min-turnover-lots", 0, "minimum window turnover in lots")
+	maxZeroTradeDays := flags.Int64("max-zero-trade-days", 19, "maximum zero-trade days in window")
+	maxGroupWeightBPS := flags.Int64("max-group-weight-bps", 0, "maximum group weight; requires reconciled portfolio")
+	maxQuoteAgeSeconds := flags.Int64("max-quote-age-seconds", 3600, "maximum quote age in seconds")
+	maxCurveAgeDays := flags.Int64("max-curve-age-days", 7, "maximum benchmark curve age in days")
+	maxLiquidityAgeDays := flags.Int64("max-liquidity-age-days", 7, "maximum liquidity window age in days")
+	maxParticipationBPS := flags.Int64("max-participation-bps", 1000, "maximum share of daily traded lots for one-lot liquidation")
+	maxLiquidationDays := flags.Int64("max-liquidation-days", 5, "maximum estimated business days to liquidate one lot")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -196,12 +216,86 @@ func run(args []string, logger *slog.Logger) error {
 			return err
 		}
 		if result.Analysis != nil {
-			_, err = fmt.Fprintf(os.Stdout, "Clean: %d kopecks\nDirty: %d kopecks\nAccrued: %d kopecks\nYTM: %.8f (%s)\nYTW: %.8f\nMacaulay duration: %.6f years\n", result.Analysis.CleanKopecks, result.Analysis.DirtyKopecks, result.Analysis.AccruedKopecks, result.Analysis.YTM.Value, result.Analysis.YieldMethod, result.Analysis.YTW.Value, result.Analysis.MacaulayDurationYears.Value)
+			_, err = fmt.Fprintf(os.Stdout, "Clean: %d kopecks\nDirty: %d kopecks\nAccrued: %d kopecks\nYTM: %s (%s)\nYTW: %s\nMacaulay duration: %s years\n", result.Analysis.CleanKopecks, result.Analysis.DirtyKopecks, result.Analysis.AccruedKopecks, formatMetric(result.Analysis.YTM), result.Analysis.YieldMethod, formatMetric(result.Analysis.YTW), formatMetric(result.Analysis.MacaulayDurationYears))
 		}
 		return err
+	case "screener", "alerts":
+		if db == nil {
+			return errors.New("screener requires ingestion_backend=postgres")
+		}
+		values := url.Values{}
+		values.Set("run_id", *runID)
+		values.Set("sort", *sortBy)
+		values.Set("compare", *compare)
+		values.Set("include_excluded", fmt.Sprint(*includeExcluded))
+		values.Set("currency", *currency)
+		values.Set("coupon_type", *couponType)
+		values.Set("ratings", *ratings)
+		values.Set("max_maturity_days", fmt.Sprint(*maxMaturityDays))
+		values.Set("max_duration_years", fmt.Sprint(*maxDurationYears))
+		values.Set("max_lot_kopecks", fmt.Sprint(*maxLotKopecks))
+		values.Set("min_turnover_lots", fmt.Sprint(*minTurnoverLots))
+		values.Set("max_zero_trade_days", fmt.Sprint(*maxZeroTradeDays))
+		values.Set("max_group_weight_bps", fmt.Sprint(*maxGroupWeightBPS))
+		values.Set("max_quote_age_seconds", fmt.Sprint(*maxQuoteAgeSeconds))
+		values.Set("max_curve_age_days", fmt.Sprint(*maxCurveAgeDays))
+		values.Set("max_liquidity_age_days", fmt.Sprint(*maxLiquidityAgeDays))
+		values.Set("max_participation_bps", fmt.Sprint(*maxParticipationBPS))
+		values.Set("max_liquidation_days", fmt.Sprint(*maxLiquidationDays))
+		request, err := app.ParseScreenRequest(values)
+		if err != nil {
+			return err
+		}
+		result, err := (app.ScreenerService{Reader: store.New(db), Config: cfg}).Screen(ctx, request.RunID, request.Filters)
+		if err != nil {
+			return err
+		}
+		logger.Info("screener_snapshot_loaded", "capture_run_id", result.CaptureRunID, "inventory_count", result.InventoryCount, "screen_eligible_count", result.EligibleCount, "coverage_state", result.CoverageState, "recommendations_allowed", false)
+		if command == "alerts" {
+			alerts := app.Alerts(result)
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(alerts)
+			}
+			for _, a := range alerts {
+				if _, err := fmt.Fprintf(os.Stdout, "%s %s: %s (%s)\n", a.Severity, a.Code, a.Evidence, a.PolicyEffect); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		result = app.DisplayScreen(result, request)
+		if *screenCSV {
+			return app.WriteScreenCSV(os.Stdout, result)
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(result)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Capture: %s; coverage: %s; visible: %d/%d; recommendations: disabled\n", result.CaptureRunID, result.CoverageState, len(result.Rows), result.InventoryCount); err != nil {
+			return err
+		}
+		for _, row := range result.Rows {
+			if _, err := fmt.Fprintf(os.Stdout, "%s eligible=%t rank=%d illustrative_hold_yield_bps=%s reasons=%v\n", row.ISIN, row.Eligible, row.Rank, formatScore(row.ScoreBPS), row.Reasons); err != nil {
+				return err
+			}
+		}
+		return nil
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+func formatScore(value *float64) string {
+	if value == nil {
+		return "undefined"
+	}
+	return fmt.Sprintf("%.2f", *value)
+}
+
+func formatMetric(metric bond.Metric) string {
+	if metric.State != "OK" {
+		return metric.State
+	}
+	return fmt.Sprintf("%.8f", metric.Value)
 }
 
 func maybeNumber(n *int64) string {
@@ -317,6 +411,7 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 		portfolio := app.PortfolioService{Reader: store.New(db)}
 		webServer.PortfolioSummary = portfolio.Summary
 		webServer.BondAnalyze = portfolio.AnalyzeBond
+		webServer.Screen = (app.ScreenerService{Reader: store.New(db), Config: cfg}).Screen
 	}
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: webServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
