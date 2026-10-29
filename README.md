@@ -93,6 +93,8 @@ M4 adds **synthetic, partial** issuer dossiers, source/claim provenance, period-
 
 M5 adds deterministic scenario and single-lot policy engines with isolated, labeled synthetic tests. The owner-facing `bondctl proposals` and `/proposals` views are deliberately **abstaining previews**: the captured accounts are synthetic and unreconciled, scenario inputs and future exit/cost evidence are not decision-ready, and no order is proposed. They show gate failures and unpriced/blocked cash, OFZ, deposit, hold, and replacement alternatives. The full portfolio optimizer, live proposal persistence, shadow evaluation, and actionable proposal gate remain open. See [M5 scenarios and proposal previews](docs/m5-scenarios-and-proposals.md).
 
+M6 adds a bounded, capture-pinned **synthetic AI-memo preview** with structured bull/base/bear slots, citations, contradictions, unknowns, and invalidation triggers. Unsupported arguments remain empty rather than invented. A deterministic validator checks its claims against retrievable evidence and the blocked M5 policy result; weak evidence or model failure yields `WATCH`/abstention. The model is mock-only, and the case fixtures are provisional synthetic tests, not expert-reviewed historical evaluation. There is no live AI provider, recommendation, or order path. See [M6 evidence-grounded memo operation](docs/m6-ai-memo.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

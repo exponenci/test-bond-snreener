@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -35,7 +36,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals> [-config path] [-json]")
+		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|memo> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -309,6 +310,23 @@ func run(args []string, logger *slog.Logger) error {
 			}
 		}
 		return nil
+	case "memo":
+		if *issuerRef == "" {
+			return errors.New("memo requires -issuer-ref")
+		}
+		if db == nil {
+			return errors.New("memo requires ingestion_backend=postgres")
+		}
+		reader := store.New(db)
+		portfolio := app.PortfolioService{Reader: reader}
+		screen := app.ScreenerService{Reader: reader, Config: cfg}
+		research := app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}
+		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
+		report, err := (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate(ctx, *runID, *issuerRef)
+		if err != nil {
+			return errors.New("memo unavailable; inspect capture and issuer status")
+		}
+		return writeMemo(os.Stdout, report, *jsonOutput)
 	case "issuers", "issuer dossier", "issuer source", "issuer retry-plan":
 		if db == nil {
 			return errors.New("issuer research requires ingestion_backend=postgres")
@@ -380,6 +398,67 @@ func run(args []string, logger *slog.Logger) error {
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+func writeMemo(out io.Writer, report app.MemoReport, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(report)
+	}
+	if _, err := fmt.Fprintf(out, "Hypothetical synthetic memo: %s / %s\nCapture: %s; issuer: %s; as of: %s\nCoverage: %s; proposal: %s\nNo trade or order is authorized.\n", report.Result.State, report.Result.Action, report.CaptureRunID, report.IssuerRef, report.AsOf.Format(time.RFC3339), report.Pack.CoverageState, report.Pack.ProposalState); err != nil {
+		return err
+	}
+	for _, argument := range report.Result.Draft.Bull {
+		if _, err := fmt.Fprintf(out, "Bull: %s, claims %v\n", argument.Code, argument.ClaimIDs); err != nil {
+			return err
+		}
+	}
+	for _, argument := range report.Result.Draft.Base {
+		if _, err := fmt.Fprintf(out, "Base: %s, claims %v\n", argument.Code, argument.ClaimIDs); err != nil {
+			return err
+		}
+	}
+	for _, argument := range report.Result.Draft.Bear {
+		if _, err := fmt.Fprintf(out, "Bear: %s, claims %v\n", argument.Code, argument.ClaimIDs); err != nil {
+			return err
+		}
+	}
+	for _, gap := range report.Pack.DossierGaps {
+		if _, err := fmt.Fprintln(out, "Dossier gap:", gap); err != nil {
+			return err
+		}
+	}
+	for _, gap := range report.Pack.ScreenGaps {
+		if _, err := fmt.Fprintln(out, "Screen gap:", gap); err != nil {
+			return err
+		}
+	}
+	for _, gap := range report.Pack.ProposalGaps {
+		if _, err := fmt.Fprintln(out, "Proposal gap:", gap); err != nil {
+			return err
+		}
+	}
+	for _, conflict := range report.Pack.Conflicts {
+		if _, err := fmt.Fprintln(out, "Conflict:", conflict); err != nil {
+			return err
+		}
+	}
+	for _, unknown := range report.Result.Draft.Unknowns {
+		if _, err := fmt.Fprintln(out, "Unknown:", unknown.Code); err != nil {
+			return err
+		}
+	}
+	for _, trigger := range report.Result.Draft.Invalidation {
+		if _, err := fmt.Fprintf(out, "Review trigger: %s, claim %s\n", trigger.Code, trigger.ClaimID); err != nil {
+			return err
+		}
+	}
+	for _, citation := range report.Result.Draft.Citations {
+		if _, err := fmt.Fprintf(out, "Citation: claim %s; source %s; location %s\n", citation.ClaimID, citation.SourceID, citation.Location); err != nil {
+			return err
+		}
+	}
+	_, err := fmt.Fprintf(out, "Pack SHA-256: %s\nResult SHA-256: %s\n", report.InputSHA256, report.ResultSHA256)
+	return err
 }
 
 func formatScore(value *float64) string {
@@ -532,6 +611,9 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 			return body, artifact.MediaType, err
 		}
 		webServer.Proposals = (app.ProposalService{Portfolio: portfolio, Screen: app.ScreenerService{Reader: store.New(db), Config: cfg}, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview
+		screen := app.ScreenerService{Reader: store.New(db), Config: cfg}
+		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
+		webServer.Memo = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate
 	}
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: webServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

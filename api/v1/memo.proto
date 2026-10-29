@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// M6 is a synthetic, read-only research contract. A memo never authorizes an order.
+message MemoPreview {
+  string capture_run_id = 1;
+  string as_of_utc = 2;
+  string issuer_ref = 3;
+  bool synthetic = 4;
+  MemoEvidencePack pack = 5;
+  MemoValidationResult result = 6;
+  string input_sha256 = 7;
+  string result_sha256 = 8;
+  string service_version = 9;
+}
+
+message MemoEvidencePack {
+  string capture_run_id = 1;
+  string as_of_utc = 2;
+  string issuer_ref = 3;
+  repeated string instrument_refs = 4;
+  string capture_sha256 = 5;
+  string screen_sha256 = 6;
+  string proposal_sha256 = 7;
+  string evidence_sha256 = 8;
+  string dossier_version = 9;
+  string screen_version = 10;
+  string proposal_version = 11;
+  string coverage_state = 12;
+  string proposal_state = 13;
+  repeated string proposal_gaps = 14;
+  repeated string dossier_gaps = 15;
+  repeated string conflicts = 16;
+  repeated MemoSource sources = 17;
+  repeated MemoFact facts = 18;
+  string pack_version = 19;
+  string decision = 20; // WATCH or ABSTAIN; never a trade action in M6.
+  string hash_sha256 = 21;
+  string screen_coverage_state = 22;
+  repeated string screen_gaps = 23;
+  repeated MemoMarketItem market_items = 24;
+}
+
+message MemoMarketItem {
+  string instrument_ref = 1;
+  string eligibility_state = 2;
+  repeated string reason_codes = 3;
+}
+
+message MemoSource {
+  string id = 1;
+  string url = 2;
+  string content_sha256 = 3;
+  string published_at_utc = 4;
+  string effective_from_utc = 5;
+  optional string effective_to_utc = 6;
+  string retrieved_at_utc = 7;
+  bool retrievable = 8;
+  bool synthetic = 9;
+}
+
+message MemoFact {
+  string id = 1;
+  string source_id = 2;
+  string issuer_ref = 3;
+  string kind = 4;
+  string period = 5;
+  string value = 6;
+  string unit = 7;
+  string location = 8;
+  string published_at_utc = 9;
+  string effective_from_utc = 10;
+  optional string effective_to_utc = 11;
+  string retrieved_at_utc = 12;
+  bool verified = 13;
+  bool synthetic = 14;
+}
+
+// No free-form factual prose is accepted in the model draft.
+message MemoDraft {
+  string schema_version = 1;
+  string action = 2;
+  repeated MemoArgument bull = 3;
+  repeated MemoArgument base = 4;
+  repeated MemoArgument bear = 5;
+  repeated MemoContradiction contradictions = 6;
+  repeated MemoUnknown unknowns = 7;
+  repeated MemoTrigger invalidation = 8;
+  repeated MemoCitation citations = 9;
+}
+
+message MemoArgument {
+  string code = 1;
+  repeated string claim_ids = 2;
+  repeated MemoAssertion assertions = 3;
+}
+
+message MemoAssertion {
+  string claim_id = 1;
+  string value = 2;
+  string unit = 3;
+}
+
+message MemoContradiction {
+  string left_claim_id = 1;
+  string right_claim_id = 2;
+}
+
+message MemoUnknown { string code = 1; }
+
+message MemoTrigger {
+  string code = 1;
+  string claim_id = 2;
+}
+
+message MemoCitation {
+  string claim_id = 1;
+  string source_id = 2;
+  string url = 3;
+  string location = 4;
+}
+
+message MemoValidationResult {
+  string state = 1;
+  string action = 2;
+  MemoDraft draft = 3;
+  repeated string validation_codes = 4;
+  string pack_hash = 5;
+  string model_version = 6;
+  string validator_version = 7;
+  string result_hash_sha256 = 8;
+}
