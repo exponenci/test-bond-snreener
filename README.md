@@ -95,15 +95,19 @@ M5 adds deterministic scenario and single-lot policy engines with isolated, labe
 
 M6 adds a bounded, capture-pinned **synthetic AI-memo preview** with structured bull/base/bear slots, citations, contradictions, unknowns, and invalidation triggers. Unsupported arguments remain empty rather than invented. A deterministic validator checks its claims against retrievable evidence and the blocked M5 policy result; weak evidence or model failure yields `WATCH`/abstention. The model is mock-only, and the case fixtures are provisional synthetic tests, not expert-reviewed historical evaluation. There is no live AI provider, recommendation, or order path. See [M6 evidence-grounded memo operation](docs/m6-ai-memo.md).
 
+M7 adds a native, no-Docker/no-PostgreSQL/no-credential **full synthetic analysis call** and the same once-daily/on-demand browser pipeline. It archives a checksum-verified synthetic capture and stage manifest so subsequent CLI/browser commands can inspect the same pinned run, and keeps prior completion separate from failure. `bondctl backtest` is limited to one frozen hypothetical window and reports `INSUFFICIENT_EVIDENCE`, not a historical profitability result. The operator can pause new analyses; no execution path exists. Live replay, shadow evaluation, encrypted production backup and promotion gates remain open. See [M7 native analysis and replay operation](docs/m7-native-analysis-and-replay.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh
 go run ./cmd/bondctl run -config configs/local.example.json
 go run ./cmd/bondctl status -config configs/local.example.json -json
+go run ./cmd/bondctl analyze -config configs/local.example.json -json
+go run ./cmd/bondctl analysis-status -config configs/local.example.json -json
 go run ./cmd/bondctl serve -config configs/local.example.json
 ```
 
-`run` writes a synthetic status snapshot, `status` reads it, and `serve` refreshes on startup, schedules a daily mock cycle at the configured Moscow time, and listens on `127.0.0.1:8080` by default. Stop the server with Ctrl+C. The configured `var/status.json` is local generated state; prior runs are retained in `var/runs/` with versioned, non-secret replay inputs and their hashes. Source reason text is diagnostic and excluded from the replay hash. Neither file is live market evidence. The M0 CLI uses this file store; PostgreSQL persistence follows with canonical ingestion.
+`run|status` remain the legacy M0 source-status check. `analyze` runs the full synthetic capture, portfolio, screen, issuer, proposal and memo chain; `analysis-status` shows its separate stage/failure/last-complete status. `serve` runs that full synthetic chain on startup, daily at the configured Moscow time, and from the loopback-only `/analysis` page. Stop the server with Ctrl+C. The configured `var/status.json` remains local M0 state; M7 synthetic capture bundles and manifests are stored alongside it with versioned hashes. None is live market evidence. The PostgreSQL-backed path remains a partial separate integration until live provider/owner gates are satisfied.
 
 For local PostgreSQL bootstrap, install PostgreSQL natively, then run `createdb bond_screener` and `psql -v ON_ERROR_STOP=1 -d bond_screener -f migrations/0001_foundation.up.sql`. Apply this migration once to a fresh database: it fails on existing tables instead of silently accepting a divergent schema. No container runtime is needed. Future live operation must first pass account, source, reconciliation, and policy gates.
 

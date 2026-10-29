@@ -8,24 +8,27 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/store"
+	"github.com/sigaziev/bond-screener/internal/workflow"
 )
 
 var home = template.Must(template.New("home").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bond Screener status</title>
 <style>body{font:16px system-ui,sans-serif;max-width:760px;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#162637}h1{margin-bottom:.2rem}.notice{padding:1rem;background:#fff4d8;border-left:4px solid #b66b00}dt{font-weight:600;margin-top:.8rem}dd{margin-left:0}code{overflow-wrap:anywhere}</style></head><body>
 <h1>Bond Screener</h1><p>Local, read-only system status</p>
-{{if .Available}}<p class="notice">Mock data only. Recommendations and orders are disabled.</p>
+{{if .Available}}<p class="notice">This is the legacy M0 source-status check, not a full analysis result. See <a href="/analysis">full synthetic analysis and failure status</a>. Mock data only; recommendations and orders are disabled.</p>
 <dl><dt>Run</dt><dd><code>{{.Status.RunID}}</code></dd><dt>State</dt><dd>{{.Status.State}}</dd><dt>As of (UTC)</dt><dd>{{.Status.AsOf.Format "2006-01-02 15:04:05"}}</dd><dt>Decision horizon</dt><dd>{{.Status.DecisionHorizon}}</dd><dt>Input SHA-256</dt><dd><code>{{.Status.InputSHA256}}</code></dd></dl>
 <h2>Sources</h2><ul>{{range .Status.Sources}}<li>{{.Name}}: {{.State}} — {{.Reason}}</li>{{end}}</ul>
 <h2>Data gaps</h2><ul>{{range .Status.DataGaps}}<li>{{.}}</li>{{end}}</ul>
 {{else}}<p class="notice">No completed run is available. Use <code>bondctl run</code> or inspect server logs.</p>{{end}}
+{{if .AnalysisAvailable}}{{with .Analysis.Latest}}<h2>Full synthetic analysis</h2><p class="notice">Latest full pipeline: {{.State}}{{if .FailureCode}} ({{.FailureCode}}){{end}}. No orders or recommendations are enabled. <a href="/analysis">Inspect stages</a>.</p>{{end}}{{if .Analysis.LastComplete}}<p>Last full completion: <code>{{.Analysis.LastComplete.RunID}}</code>.</p>{{end}}{{if .Analysis.IntegrityFailure}}<p class="notice">Archive integrity: {{.Analysis.IntegrityFailure}}.</p>{{end}}{{else}}<p class="notice">Full analysis status unavailable. The M0 state above is not a completed portfolio analysis.</p>{{end}}
 {{if .CaptureAvailable}}<h2>Durable capture</h2><p>Latest: {{.Capture.Latest.State}} ({{.Capture.CompleteSourceCount}}/{{.Capture.SourceCount}} sources). Decision ready: no.</p>{{if .Capture.LastComplete}}<p>Last complete: <code>{{.Capture.LastComplete.RunID}}</code>; stale beyond 24 hours: {{.Capture.LastCompleteStale}}.</p>{{end}}{{end}}
-	<p><a href="/portfolio">Portfolio</a> · <a href="/screener">Screener</a> · <a href="/issuers">Issuer dossiers</a> · <a href="/proposals">Proposal gates</a> · <a href="/memo">Evidence memo</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
+	<p><a href="/analysis">Full synthetic analysis</a> · <a href="/portfolio">Portfolio</a> · <a href="/screener">Screener</a> · <a href="/issuers">Issuer dossiers</a> · <a href="/proposals">Proposal gates</a> · <a href="/memo">Evidence memo</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
 
 func rub(n *int64) string {
 	if n == nil {
@@ -79,6 +82,7 @@ var bondPage = template.Must(template.New("bond").Parse(`<!doctype html><html la
 
 type Server struct {
 	StatePath        string
+	AllowedHost      string
 	Logger           *slog.Logger
 	CaptureStatus    func(context.Context) (store.CycleStatus, error)
 	PortfolioSummary func(context.Context, string) (app.PortfolioSnapshot, error)
@@ -89,6 +93,8 @@ type Server struct {
 	DossierSource    func(context.Context, string, string, string) ([]byte, string, error)
 	Proposals        func(context.Context, string) (app.ProposalPreview, error)
 	Memo             func(context.Context, string, string) (app.MemoReport, error)
+	AnalysisStatus   func() (workflow.Status, error)
+	StartAnalysis    func() error
 }
 
 func (s Server) Handler() http.Handler {
@@ -97,6 +103,7 @@ func (s Server) Handler() http.Handler {
 	s.registerDossiers(mux)
 	s.registerProposals(mux)
 	s.registerMemo(mux)
+	s.registerAnalysis(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"alive":true}`))
@@ -113,7 +120,16 @@ func (s Server) Handler() http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"state": "UNAVAILABLE"})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(status)
+		var full *workflow.Status
+		if s.AnalysisStatus != nil {
+			if value, err := s.AnalysisStatus(); err == nil {
+				full = &value
+			}
+		}
+		_ = json.NewEncoder(w).Encode(struct {
+			app.Status
+			FullAnalysis *workflow.Status `json:"full_analysis,omitempty"`
+		}{status, full})
 	})
 	mux.HandleFunc("GET /api/capture", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -208,14 +224,30 @@ func (s Server) Handler() http.Handler {
 			capture, captureErr = s.CaptureStatus(r.Context())
 			captureAvailable = captureErr == nil
 		}
+		var analysis workflow.Status
+		var analysisAvailable bool
+		if s.AnalysisStatus != nil {
+			var analysisErr error
+			analysis, analysisErr = s.AnalysisStatus()
+			analysisAvailable = analysisErr == nil
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = home.Execute(w, struct {
-			Available        bool
-			Status           app.Status
-			CaptureAvailable bool
-			Capture          store.CycleStatus
-		}{err == nil, status, captureAvailable, capture})
+			Available         bool
+			Status            app.Status
+			CaptureAvailable  bool
+			Capture           store.CycleStatus
+			AnalysisAvailable bool
+			Analysis          workflow.Status
+		}{err == nil, status, captureAvailable, capture, analysisAvailable, analysis})
 	})
-	return http.TimeoutHandler(mux, 5*time.Second, "request timed out")
+	handler := http.TimeoutHandler(mux, 5*time.Second, "request timed out")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.AllowedHost != "" && !strings.EqualFold(r.Host, s.AllowedHost) {
+			http.Error(w, "invalid host", http.StatusForbidden)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
 }

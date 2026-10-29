@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// M7 local synthetic workflow status. COMPLETE_SYNTHETIC is not decision-ready.
+message FullAnalysisStage {
+  string name = 1;
+  string state = 2;
+  string result_sha256 = 3;
+  int32 count = 4;
+  string failure_code = 5;
+}
+
+message FullAnalysisManifest {
+  string run_id = 1;
+  string capture_run_id = 2;
+  string as_of_utc = 3;
+  string started_at_utc = 4;
+  string completed_at_utc = 5;
+  string state = 6;
+  string mode = 7;
+  string version = 8;
+  string config_sha256 = 9;
+  string capture_input_sha256 = 10;
+  string portfolio_input_sha256 = 11;
+  string screen_input_sha256 = 12;
+  string proposal_result_sha256 = 13;
+  string capture_bundle_sha256 = 14;
+  string result_sha256 = 15;
+  string failure_code = 16;
+  repeated FullAnalysisStage stages = 17;
+  bool recommendations_allowed = 18;
+  bool orders_allowed = 19;
+  bool synthetic = 20;
+  repeated string gaps = 21;
+}
+
+message FullAnalysisStatus {
+  FullAnalysisManifest latest = 1;
+  FullAnalysisManifest last_complete = 2;
+  string integrity_failure = 3;
+  bool paused = 4;
+}
+
+// The replay report is intentionally hypothetical and not a promotion result.
+message SyntheticReplaySummary {
+  string version = 1;
+  string state = 2;
+  string reason = 3;
+  string from_utc = 4;
+  string to_utc = 5;
+  string training_end_utc = 6;
+  string parameter_version = 7;
+  string input_sha256 = 8;
+  bool synthetic = 9;
+  int64 strategy_end_nav_kopecks = 10;
+  int64 cash_end_nav_kopecks = 11;
+  int64 ofz_end_nav_kopecks = 12;
+  int64 unchanged_end_nav_kopecks = 13;
+  repeated string findings = 14;
+}

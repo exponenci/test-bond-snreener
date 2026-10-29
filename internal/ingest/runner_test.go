@@ -53,6 +53,7 @@ func (m *memoryRepository) AddPage(_ context.Context, page store.Page, facts []s
 			m.pages = append(m.pages, page)
 			for _, fact := range facts {
 				fact.PageID, fact.RunID, fact.Source = page.ID, page.RunID, page.Source
+				fact.ID = store.CanonicalFactID(page.ID, page.Source, fact)
 				m.facts = append(m.facts, fact)
 			}
 			return nil
@@ -86,6 +87,8 @@ func TestReplayOrdersMultipleVersionsOfOneKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	facts[0].PageID, facts[1].PageID = page.ID, page.ID
+	facts[0].ID = store.CanonicalFactID(page.ID, page.Source, facts[0])
+	facts[1].ID = store.CanonicalFactID(page.ID, page.Source, facts[1])
 	repo := &memoryRepository{pages: []store.Page{page}, facts: []store.Fact{facts[1], facts[0]}}
 	if err := (Runner{Store: repo}).ValidateReplay(context.Background(), "same-key-run"); err != nil {
 		t.Fatalf("same-key replay ordering failed: %v", err)

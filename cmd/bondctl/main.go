@@ -13,17 +13,20 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
+	"github.com/sigaziev/bond-screener/internal/analytics/replay"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/connectors"
 	"github.com/sigaziev/bond-screener/internal/ingest"
 	"github.com/sigaziev/bond-screener/internal/store"
 	"github.com/sigaziev/bond-screener/internal/web"
+	"github.com/sigaziev/bond-screener/internal/workflow"
 )
 
 func main() {
@@ -36,7 +39,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|memo> [-config path] [-json]")
+		return errors.New("usage: bondctl <analyze|analysis-status|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -71,12 +74,18 @@ func run(args []string, logger *slog.Logger) error {
 	maxLiquidityAgeDays := flags.Int64("max-liquidity-age-days", 7, "maximum liquidity window age in days")
 	maxParticipationBPS := flags.Int64("max-participation-bps", 1000, "maximum share of daily traded lots for one-lot liquidation")
 	maxLiquidationDays := flags.Int64("max-liquidation-days", 5, "maximum estimated business days to liquidate one lot")
+	syntheticFixture := flags.Bool("synthetic-fixture", false, "run only the frozen hypothetical replay fixture")
+	fromDate := flags.String("from", "", "hypothetical replay start market date (YYYY-MM-DD)")
+	toDate := flags.String("to", "", "hypothetical replay end market date (YYYY-MM-DD)")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		return err
+	}
+	if cfg.IngestionBackend == "postgres" && (command == "analysis-pause" || command == "analysis-resume") {
+		return errors.New("analysis pause controls are native mock file mode only")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -91,7 +100,91 @@ func run(args []string, logger *slog.Logger) error {
 		defer db.Close()
 		collector = ingest.Collector{Runner: runner}
 	}
+	var reader app.PortfolioReader
+	if db != nil {
+		reader = store.New(db)
+	} else if requiresAnalysisReader(command) {
+		offline := workflow.New(cfg, logger)
+		if err := offline.Restore(ctx); err != nil {
+			return errors.New("synthetic capture archive unavailable or invalid")
+		}
+		reader = offline.Reader
+	}
 	switch command {
+	case "analysis-pause":
+		if cfg.IngestionBackend == "postgres" {
+			return errors.New("analysis-pause is available only for native mock file analysis")
+		}
+		if err := workflow.Pause(cfg.StatePath); err != nil {
+			return errors.New("could not pause full analysis")
+		}
+		_, err := fmt.Fprintln(os.Stdout, "Full analysis paused. Existing read-only results remain available; orders were never enabled.")
+		return err
+	case "analysis-resume":
+		if cfg.IngestionBackend == "postgres" {
+			return errors.New("analysis-resume is available only for native mock file analysis")
+		}
+		if err := workflow.Resume(cfg.StatePath); err != nil {
+			return errors.New("could not resume full analysis")
+		}
+		_, err := fmt.Fprintln(os.Stdout, "Full analysis resumed; no analysis starts until the next schedule or explicit call.")
+		return err
+	case "backtest":
+		if !*syntheticFixture || *fromDate == "" || *toDate == "" {
+			return errors.New("backtest requires -synthetic-fixture -from 2026-11-02 -to 2027-06-30; no historical or live backtest is available")
+		}
+		from, err := time.Parse("2006-01-02", *fromDate)
+		if err != nil {
+			return errors.New("invalid replay from date")
+		}
+		to, err := time.Parse("2006-01-02", *toDate)
+		if err != nil {
+			return errors.New("invalid replay to date")
+		}
+		report, err := replay.RunSynthetic(from, to)
+		if err != nil {
+			return errors.New("hypothetical replay window or evidence unavailable")
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(report)
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Frozen hypothetical replay only: %s\nWindow: %s to %s\nState: %s (%s)\nInput SHA-256: %s\nStrategy net end NAV: %d kopecks\nCash benchmark: %d; OFZ: %d; unchanged: %d kopecks\nNo profitability claim, live validation, recommendation, or order authorization.\n", report.Version, report.From.Format("2006-01-02"), report.To.Format("2006-01-02"), report.State, report.Reason, report.InputSHA256, report.Strategy.EndNAVKopecks, report.CashBenchmark.EndNAVKopecks, report.OFZBenchmark.EndNAVKopecks, report.UnchangedBenchmark.EndNAVKopecks)
+		return err
+	case "analyze":
+		if db != nil {
+			return errors.New("native full analysis requires mock file backend")
+		}
+		manifest, err := workflow.New(cfg, logger).Run(ctx, time.Now().UTC())
+		if err != nil {
+			return fmt.Errorf("full synthetic analysis failed at %s; inspect analysis-status: %w", manifest.FailureCode, err)
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(manifest)
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Full synthetic analysis: %s\nRun: %s\nCapture: %s\nResult SHA-256: %s\nPinned capture bundle: %s\nGaps: %v\nRecommendations and orders: disabled\n", manifest.State, manifest.RunID, manifest.CaptureRunID, manifest.ResultSHA256, workflow.BundleFile(cfg.StatePath, manifest.RunID), manifest.Gaps)
+		return err
+	case "analysis-status":
+		status, err := workflow.Load(cfg.StatePath)
+		if err != nil {
+			return errors.New("full analysis status unavailable")
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(status)
+		}
+		latest := status.Latest
+		if latest == nil {
+			if status.Paused {
+				_, err := fmt.Fprintln(os.Stdout, "Full analysis paused; no completed full analysis yet.")
+				return err
+			}
+			return errors.New("latest full analysis status unavailable")
+		}
+		last := "none"
+		if status.LastComplete != nil {
+			last = status.LastComplete.RunID
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Latest full analysis: %s (%s)\nFailure: %s\nIntegrity: %s\nPaused: %t\nLast complete: %s\nRecommendations and orders: disabled\n", latest.RunID, latest.State, latest.FailureCode, status.IntegrityFailure, status.Paused, last)
+		return err
 	case "run":
 		status, err := app.NewService(cfg, collector, logger).Run(ctx, time.Now())
 		if err != nil {
@@ -147,10 +240,10 @@ func run(args []string, logger *slog.Logger) error {
 		_, err = fmt.Fprintf(os.Stdout, "Replay verified: %s\n", capture.LastComplete.RunID)
 		return err
 	case "portfolio summary":
-		if db == nil {
-			return errors.New("portfolio summary requires ingestion_backend=postgres")
+		if reader == nil {
+			return errors.New("portfolio summary requires a completed capture")
 		}
-		portfolio := app.PortfolioService{Reader: store.New(db)}
+		portfolio := app.PortfolioService{Reader: reader}
 		var snapshot app.PortfolioSnapshot
 		var err error
 		if *statementFile != "" || *openingFile != "" {
@@ -172,7 +265,7 @@ func run(args []string, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		if !snapshot.ImportPreview {
+		if !snapshot.ImportPreview && db != nil {
 			if _, err := saveSnapshot(ctx, db, snapshot); err != nil {
 				return err
 			}
@@ -205,10 +298,10 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		return nil
 	case "bond analyze":
-		if db == nil {
-			return errors.New("bond analyze requires ingestion_backend=postgres")
+		if reader == nil {
+			return errors.New("bond analyze requires a completed capture")
 		}
-		result, err := (app.PortfolioService{Reader: store.New(db)}).AnalyzeBond(ctx, *runID, *isin)
+		result, err := (app.PortfolioService{Reader: reader}).AnalyzeBond(ctx, *runID, *isin)
 		if err != nil {
 			return err
 		}
@@ -224,8 +317,8 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		return err
 	case "screener", "alerts":
-		if db == nil {
-			return errors.New("screener requires ingestion_backend=postgres")
+		if reader == nil {
+			return errors.New("screener requires a completed capture")
 		}
 		values := url.Values{}
 		values.Set("run_id", *runID)
@@ -250,7 +343,7 @@ func run(args []string, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		result, err := (app.ScreenerService{Reader: store.New(db), Config: cfg}).Screen(ctx, request.RunID, request.Filters)
+		result, err := (app.ScreenerService{Reader: reader, Config: cfg}).Screen(ctx, request.RunID, request.Filters)
 		if err != nil {
 			return err
 		}
@@ -284,10 +377,9 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		return nil
 	case "proposals":
-		if db == nil {
-			return errors.New("proposals requires ingestion_backend=postgres")
+		if reader == nil {
+			return errors.New("proposals require a completed capture")
 		}
-		reader := store.New(db)
 		preview, err := (app.ProposalService{Portfolio: app.PortfolioService{Reader: reader}, Screen: app.ScreenerService{Reader: reader, Config: cfg}, Research: app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}).Preview(ctx, *runID)
 		if err != nil {
 			return err
@@ -314,10 +406,9 @@ func run(args []string, logger *slog.Logger) error {
 		if *issuerRef == "" {
 			return errors.New("memo requires -issuer-ref")
 		}
-		if db == nil {
-			return errors.New("memo requires ingestion_backend=postgres")
+		if reader == nil {
+			return errors.New("memo requires a completed capture")
 		}
-		reader := store.New(db)
 		portfolio := app.PortfolioService{Reader: reader}
 		screen := app.ScreenerService{Reader: reader, Config: cfg}
 		research := app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}
@@ -328,10 +419,10 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		return writeMemo(os.Stdout, report, *jsonOutput)
 	case "issuers", "issuer dossier", "issuer source", "issuer retry-plan":
-		if db == nil {
-			return errors.New("issuer research requires ingestion_backend=postgres")
+		if reader == nil {
+			return errors.New("issuer research requires a completed capture")
 		}
-		research := app.DossierService{Reader: store.New(db), Evidence: app.NewSyntheticEvidence()}
+		research := app.DossierService{Reader: reader, Evidence: app.NewSyntheticEvidence()}
 		if command == "issuers" {
 			index, err := research.Index(ctx, *runID)
 			if err != nil {
@@ -397,6 +488,15 @@ func run(args []string, logger *slog.Logger) error {
 		return nil
 	default:
 		return fmt.Errorf("unknown command %q", command)
+	}
+}
+
+func requiresAnalysisReader(command string) bool {
+	switch command {
+	case "portfolio summary", "bond analyze", "screener", "alerts", "proposals", "memo", "issuers", "issuer dossier", "issuer source", "issuer retry-plan":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -590,13 +690,38 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 	if _, err := service.Run(ctx, time.Now()); err != nil {
 		return err
 	}
+	var full *workflow.Service
+	var fullBusy atomic.Bool
+	var runDaily func(context.Context) error
 	if db != nil {
 		if err := analyzeCaptured(ctx, db, cfg, logger); err != nil {
 			return err
 		}
+		runDaily = func(ctx context.Context) error {
+			if _, err := service.Run(ctx, time.Now()); err != nil {
+				return err
+			}
+			return analyzeCaptured(ctx, db, cfg, logger)
+		}
+	} else {
+		full = workflow.New(cfg, logger)
+		if err := full.Restore(ctx); err != nil {
+			logger.Error("synthetic_archive_restore_failed", "code", "ARCHIVE_INTEGRITY_FAILED")
+		}
+		if _, err := full.Run(ctx, time.Now().UTC()); err != nil {
+			logger.Error("initial_full_analysis_failed", "code", "SYNTHETIC_PIPELINE_FAILED")
+		}
+		runDaily = func(ctx context.Context) error {
+			if !fullBusy.CompareAndSwap(false, true) {
+				return errors.New("full analysis already running")
+			}
+			defer fullBusy.Store(false)
+			_, err := full.Run(ctx, time.Now().UTC())
+			return err
+		}
 	}
-	go schedule(ctx, cfg, service, db, logger)
-	webServer := web.Server{StatePath: cfg.StatePath, Logger: logger}
+	go schedule(ctx, cfg, runDaily, logger)
+	webServer := web.Server{StatePath: cfg.StatePath, AllowedHost: cfg.ListenAddress, Logger: logger}
 	if db != nil {
 		webServer.CaptureStatus = store.New(db).LatestStatus
 		portfolio := app.PortfolioService{Reader: store.New(db)}
@@ -614,6 +739,39 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 		screen := app.ScreenerService{Reader: store.New(db), Config: cfg}
 		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
 		webServer.Memo = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate
+	} else {
+		webServer.AnalysisStatus = func() (workflow.Status, error) { return workflow.Load(cfg.StatePath) }
+		webServer.CaptureStatus = full.Reader.LatestStatus
+		portfolio := app.PortfolioService{Reader: full.Reader}
+		screen := app.ScreenerService{Reader: full.Reader, Config: cfg}
+		research := app.DossierService{Reader: full.Reader, Evidence: app.NewSyntheticEvidence()}
+		proposal := app.ProposalService{Portfolio: portfolio, Screen: screen, Research: research, DecisionHorizon: cfg.DecisionHorizon, Logger: logger}
+		webServer.PortfolioSummary = portfolio.Summary
+		webServer.BondAnalyze = portfolio.AnalyzeBond
+		webServer.Screen = screen.Screen
+		webServer.DossierIndex = research.Index
+		webServer.Dossier = research.Dossier
+		webServer.DossierSource = func(ctx context.Context, runID, issuerRef, artifactID string) ([]byte, string, error) {
+			body, artifact, err := research.Source(ctx, runID, issuerRef, artifactID)
+			return body, artifact.MediaType, err
+		}
+		webServer.Proposals = proposal.Preview
+		webServer.Memo = (app.MemoService{Portfolio: portfolio, Screen: screen, Research: research, Proposal: proposal, Logger: logger}).Generate
+		webServer.StartAnalysis = func() error {
+			if workflow.Paused(cfg.StatePath) {
+				return errors.New("full analysis paused")
+			}
+			if !fullBusy.CompareAndSwap(false, true) {
+				return errors.New("full analysis already running")
+			}
+			go func() {
+				defer fullBusy.Store(false)
+				if _, err := full.Run(ctx, time.Now().UTC()); err != nil {
+					logger.Error("on_demand_full_analysis_failed", "code", "SYNTHETIC_PIPELINE_FAILED")
+				}
+			}()
+			return nil
+		}
 	}
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: webServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -629,7 +787,7 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 	return nil
 }
 
-func schedule(ctx context.Context, cfg config.Config, service *app.Service, db *sql.DB, logger *slog.Logger) {
+func schedule(ctx context.Context, cfg config.Config, runDaily func(context.Context) error, logger *slog.Logger) {
 	location, _ := time.LoadLocation(cfg.MarketTimezone)
 	for {
 		next := nextDaily(time.Now(), cfg.DailyTime, location)
@@ -639,12 +797,8 @@ func schedule(ctx context.Context, cfg config.Config, service *app.Service, db *
 			timer.Stop()
 			return
 		case <-timer.C:
-			if _, err := service.Run(ctx, time.Now()); err != nil {
+			if err := runDaily(ctx); err != nil {
 				logger.Error("scheduled_analysis_failed", "error", err)
-			} else if db != nil {
-				if err := analyzeCaptured(ctx, db, cfg, logger); err != nil {
-					logger.Error("scheduled_portfolio_analysis_failed", "error", err)
-				}
 			}
 		}
 	}

@@ -37,6 +37,14 @@ Track data freshness/completeness, connector errors and limits, reconciliation b
 
 Daily controls reconcile broker state and stale evidence. Release controls run migrations, fixtures, contract tests, backtest regression, security scanning, and rollback verification. Backups are encrypted and restore-tested. Incident procedures cover provider outage, leaked token, corrupted terms, duplicated order, stale quote, faulty model release, and incorrect recommendation.
 
+## M7 local implementation boundary (2026-10-29)
+
+The first M7 slice introduces a native, no-credential **synthetic-only** full-analysis workflow. `bondctl analyze`, the daily server trigger, and the loopback browser on-demand trigger call the same pinned capture → portfolio → screener → issuer dossier → proposal → memo pipeline. This is distinct from the older M0 `run|status` source check. A run is `COMPLETE_SYNTHETIC` only after every stage and a checksum-verified synthetic capture bundle/manifest are locally archived. Stage failure or archive corruption is visible, and the last inspectable completion is retained. The local file bundle is deliberately prohibited for real account payloads; production persistence, encrypted backups and restore objectives remain unimplemented.
+
+The local browser POST requires the configured loopback Host and same Origin. An operator pause marker blocks new runs while preserving read-only inspection; there is no order submission path. Stage codes, hashes and synthetic labels support diagnostics without logging tokens or account payloads. A manual synthetic archive restore drill is documented, not a claim of production backup readiness.
+
+`bondctl backtest` is guarded by an explicit hypothetical-fixture flag and one frozen synthetic evaluation window. The replay engine enforces publication/effective/retrieval visibility, lifecycle inclusion, lot and liquidity constraints, side-aware quote fills, provisional costs and delayed recovery, with cash/OFZ/unchanged benchmarks. Its report remains `INSUFFICIENT_EVIDENCE`; sparse tail/uncertainty metrics are undefined. It is neither an actual historical backtest nor completed walk-forward or shadow evaluation. The promotion gates above remain closed pending owner-account reconciliation, live source history, multiple unseen regimes, validated tax/cost/recovery assumptions, operational restore/rollback tests, and human authorization.
+
 ## Multi-user release
 
 Sharing with others adds tenant-isolated storage and encryption, consent and revocation, token deletion, data export/deletion, role-based access, quotas, source redistribution rights, support and incident communication, and jurisdiction-specific review of investment-advice, brokerage, tax, privacy, and advertising obligations. Public claims use live, net, time-stamped evidence and never imply guaranteed returns.

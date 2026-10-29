@@ -249,6 +249,9 @@ func factID(pageID, source string, f Fact) string {
 	return digest(b.Bytes())
 }
 
+// CanonicalFactID is shared by SQL and native synthetic capture implementations.
+func CanonicalFactID(pageID, source string, f Fact) string { return factID(pageID, source, f) }
+
 func (s *Store) AddPage(ctx context.Context, p Page, facts []Fact) error {
 	if p.ID == "" || p.RunID == "" || p.Source == "" || p.Provider == "" || p.RequestKey == "" || p.SchemaVersion == "" || p.RetrievedAt.IsZero() {
 		return errors.New("incomplete raw page provenance")

@@ -389,10 +389,13 @@ func (r Runner) ValidateReplay(ctx context.Context, runID string) error {
 		if len(normalized) != len(actual) {
 			return errors.New("replay canonical count mismatch")
 		}
+		for i := range normalized {
+			normalized[i].ID = store.CanonicalFactID(page.ID, page.Source, normalized[i])
+		}
 		sort.Slice(normalized, func(i, j int) bool { return canonicalSortKey(normalized[i]) < canonicalSortKey(normalized[j]) })
 		sort.Slice(actual, func(i, j int) bool { return canonicalSortKey(actual[i]) < canonicalSortKey(actual[j]) })
 		for i := range normalized {
-			if normalized[i].Kind != actual[i].Kind || normalized[i].EntityKey != actual[i].EntityKey || normalized[i].Version != actual[i].Version ||
+			if normalized[i].ID != actual[i].ID || normalized[i].Kind != actual[i].Kind || normalized[i].EntityKey != actual[i].EntityKey || normalized[i].Version != actual[i].Version ||
 				!normalized[i].EffectiveFrom.Equal(actual[i].EffectiveFrom) || !normalized[i].ObservedAt.Equal(actual[i].ObservedAt) || !normalized[i].PublishedAt.Equal(actual[i].PublishedAt) || !normalized[i].RetrievedAt.Equal(actual[i].RetrievedAt) ||
 				!sameOptionalTime(normalized[i].EffectiveTo, actual[i].EffectiveTo) ||
 				normalized[i].IdentifierType != actual[i].IdentifierType || normalized[i].IdentifierValue != actual[i].IdentifierValue || normalized[i].MappedInstrumentKey != actual[i].MappedInstrumentKey ||
