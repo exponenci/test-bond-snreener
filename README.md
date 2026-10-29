@@ -105,6 +105,8 @@ M5c adds an optional, create-only **linked hypothetical counterfactual artifact*
 
 M1b adds an **offline-only** loopback T-Invest REST contract probe for ordinary accounts, positions/cash, active orders, and cursor-paginated operations. It is a developer test module, not wired to the CLI, browser, owner analysis, or live provider. Its partial snapshots always block decisions. Bond terms/quotes, MOEX/CBR adapters, live protocol validation, and account reconciliation remain open. See [M1b offline provider contracts](docs/m1b-provider-contracts.md).
 
+M1c adds a separate **offline-only, one-bond** T-Invest REST contract probe for bond list/terms, dated coupon/event/accrual observations, and order book/trading status. Exact clean/dirty arithmetic can be displayed for a tightly gated RUB fixture but remains indicative only; unsupported terms, stale/missing data, and non-RUB without FX suppress even that display. Unverified principal history blocks every decision price. It has no CLI/browser/live/owner-order connection and never becomes decision-ready. See [M1c bond and market contracts](docs/m1c-bond-market-contracts.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

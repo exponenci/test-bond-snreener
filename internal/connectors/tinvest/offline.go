@@ -24,6 +24,13 @@ const (
 	positionsPath     = "/rest/tinkoff.public.invest.api.contract.v1.OperationsService/GetPositions"
 	operationsPath    = "/rest/tinkoff.public.invest.api.contract.v1.OperationsService/GetOperationsByCursor"
 	ordersPath        = "/rest/tinkoff.public.invest.api.contract.v1.OrdersService/GetOrders"
+	bondsPath         = "/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/Bonds"
+	bondByPath        = "/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/BondBy"
+	couponsPath       = "/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/GetBondCoupons"
+	eventsPath        = "/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/GetBondEvents"
+	accruedPath       = "/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/GetAccruedInterests"
+	bookPath          = "/rest/tinkoff.public.invest.api.contract.v1.MarketDataService/GetOrderBook"
+	tradingPath       = "/rest/tinkoff.public.invest.api.contract.v1.MarketDataService/GetTradingStatus"
 	maxResponseBytes  = 4 << 20
 	maxOperationPages = 1000
 )
@@ -50,7 +57,7 @@ func (p RawPage) String() string {
 }
 func (p RawPage) GoString() string { return p.String() }
 
-// Probe accepts only the four read-only REST paths below; it has no token field.
+// Probe accepts only the listed read-only REST paths; it has no token field.
 type Probe struct {
 	base   string
 	client *http.Client
@@ -78,7 +85,7 @@ func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(
 
 func (p *Probe) post(ctx context.Context, path, accountID, cursor string, body any) (RawPage, error) {
 	switch path {
-	case accountsPath, positionsPath, operationsPath, ordersPath:
+	case accountsPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
 	default:
 		return RawPage{}, ErrOfflineOnly
 	}
