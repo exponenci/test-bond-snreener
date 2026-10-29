@@ -81,23 +81,24 @@ var bondPage = template.Must(template.New("bond").Parse(`<!doctype html><html la
 {{else}}<p>Enter an ISIN to inspect fixed-rate cash flows.</p>{{end}}</body></html>`))
 
 type Server struct {
-	StatePath        string
-	AllowedHost      string
-	Logger           *slog.Logger
-	CaptureStatus    func(context.Context) (store.CycleStatus, error)
-	PortfolioSummary func(context.Context, string) (app.PortfolioSnapshot, error)
-	BondAnalyze      func(context.Context, string, string) (app.BondResult, error)
-	Screen           func(context.Context, string, screener.Filters) (app.ScreenerSnapshot, error)
-	DossierIndex     func(context.Context, string) (app.DossierIndex, error)
-	Dossier          func(context.Context, string, string) (app.IssuerDossier, error)
-	DossierSource    func(context.Context, string, string, string) ([]byte, string, error)
-	Proposals        func(context.Context, string) (app.ProposalPreview, error)
-	Memo             func(context.Context, string, string) (app.MemoReport, error)
-	AnalysisStatus   func() (workflow.Status, error)
-	AnalysisRuns     func() ([]workflow.Manifest, error)
-	AnalysisRun      func(string) (workflow.RunArchive, error)
-	AnalysisCompare  func(string, string) (workflow.RunComparison, error)
-	StartAnalysis    func() error
+	StatePath         string
+	AllowedHost       string
+	Logger            *slog.Logger
+	CaptureStatus     func(context.Context) (store.CycleStatus, error)
+	PortfolioSummary  func(context.Context, string) (app.PortfolioSnapshot, error)
+	BondAnalyze       func(context.Context, string, string) (app.BondResult, error)
+	Screen            func(context.Context, string, screener.Filters) (app.ScreenerSnapshot, error)
+	DossierIndex      func(context.Context, string) (app.DossierIndex, error)
+	Dossier           func(context.Context, string, string) (app.IssuerDossier, error)
+	DossierSource     func(context.Context, string, string, string) ([]byte, string, error)
+	Proposals         func(context.Context, string) (app.ProposalPreview, error)
+	Memo              func(context.Context, string, string) (app.MemoReport, error)
+	AnalysisStatus    func() (workflow.Status, error)
+	AnalysisRuns      func() ([]workflow.Manifest, error)
+	AnalysisRun       func(string) (workflow.RunArchive, error)
+	AnalysisCompare   func(string, string) (workflow.RunComparison, error)
+	SyntheticDecision func(context.Context, string) (workflow.SyntheticDecision, error)
+	StartAnalysis     func() error
 }
 
 func (s Server) Handler() http.Handler {
@@ -106,6 +107,7 @@ func (s Server) Handler() http.Handler {
 	s.registerDossiers(mux)
 	s.registerProposals(mux)
 	s.registerOptimizerDemo(mux)
+	s.registerSyntheticDecision(mux)
 	s.registerMemo(mux)
 	s.registerAnalysis(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

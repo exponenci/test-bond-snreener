@@ -43,7 +43,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -100,6 +100,31 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		logger.Info("synthetic_optimizer_demo_completed", "input_sha256", demo.Result.InputSHA256, "result_sha256", demo.Result.ResultSHA256, "state", demo.Result.State)
 		return writeOptimizerDemo(os.Stdout, demo, *jsonOutput)
+	}
+	if command == "hypothetical-decision-build" || command == "hypothetical-decision" || command == "hypothetical-decision-replay" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID == "" || *leftRunID != "" || *rightRunID != "" {
+			return errors.New("hypothetical decision requires native mock mode, -synthetic-fixture and explicit -run-id")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		var decision workflow.SyntheticDecision
+		var err error
+		if command == "hypothetical-decision-build" {
+			decision, err = workflow.BuildSyntheticDecision(ctx, cfg.StatePath, *runID, cfg)
+		} else if command == "hypothetical-decision-replay" {
+			decision, err = workflow.ReplaySyntheticDecision(ctx, cfg.StatePath, *runID, cfg)
+		} else {
+			decision, err = workflow.PinnedSyntheticDecision(ctx, cfg.StatePath, *runID)
+		}
+		if err != nil {
+			return archiveReadbackError(err)
+		}
+		if !*jsonOutput {
+			if _, err := fmt.Fprintln(os.Stdout, "Linked hypothetical fixture only; not owner evidence, a recommendation, or an order."); err != nil {
+				return err
+			}
+		}
+		return json.NewEncoder(os.Stdout).Encode(decision)
 	}
 	if command == "analysis-runs" || command == "analysis-run" || command == "analysis-compare" || command == "analysis-replay" {
 		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" {
@@ -953,6 +978,9 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 		webServer.AnalysisRun = func(runID string) (workflow.RunArchive, error) { return workflow.LoadRun(cfg.StatePath, runID) }
 		webServer.AnalysisCompare = func(left, right string) (workflow.RunComparison, error) {
 			return workflow.CompareRuns(cfg.StatePath, left, right)
+		}
+		webServer.SyntheticDecision = func(ctx context.Context, runID string) (workflow.SyntheticDecision, error) {
+			return workflow.PinnedSyntheticDecision(ctx, cfg.StatePath, runID)
 		}
 		webServer.CaptureStatus = full.Reader.LatestStatus
 		portfolio := app.PortfolioService{Reader: full.Reader}

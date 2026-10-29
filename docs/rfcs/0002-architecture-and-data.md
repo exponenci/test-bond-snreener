@@ -79,6 +79,10 @@ One compile-time, explicitly hypothetical two-account operations/opening CSV pai
 
 The M7b package is a new synthetic file contract, not a PostgreSQL or protobuf migration. Earlier M7 v1 mock archives have no stage payloads or frozen configuration and cannot be promoted to v2 by relabeling. The new reader returns `LEGACY_ARCHIVE_UNSUPPORTED`; the operator must retain the older binary and files for historical inspection, or start a fresh, clearly new synthetic analysis at a **new state path**. Reusing an M7 state path can block restore/readback; deleting old files is not a migration. SHA-256 catches accidental changes and supports reproducibility; it is not a signature or production-grade encrypted backup.
 
+## M5c optional linked artifact (2026-10-29)
+
+The native synthetic run package remains the same six-stage M7b v2 contract. A separate create-only, versioned hypothetical decision artifact may link to a verified parent run through its published manifest, package, configuration, and capture hashes. The link is audit context only: the artifact's invented portfolio, quotes, deposit and issuer note are independent of the owner's captured accounts. Pinned readback verifies the parent and stored artifact without current-configuration substitution; explicit replay checks configuration compatibility and recomputes. The versioned reader remains code-contract-bound: a later incompatible binary needs its prior reader or an explicit migration. The optional artifact cannot amend any owner stage, status pointer, recommendation or order state. Missing or corrupt optional artifacts do not invalidate a completed parent run. No PostgreSQL or protobuf migration is implied. See the M5c operator guide.
+
 ## Acceptance criteria
 
 - Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.

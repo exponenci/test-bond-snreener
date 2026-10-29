@@ -126,6 +126,8 @@ Exit criteria: proposals obey all hard constraints after rounding, improve the d
 
 M5b implements the bounded optimizer comparison only on an isolated reconciled hypothetical fixture, with a guarded CLI/browser research demo. It establishes deterministic cost, cash, depth, stress, and limit checks for that fixture. It does not meet the live M5 exit gate: owner reconciliation, verified market/issuer/tax inputs, wider perturbation evidence, and durable proposal persistence remain open. The captured owner proposal still abstains.
 
+M5c adds an optional run-linked, create-only hypothetical counterfactual artifact and CLI/browser readback. It pins optimizer inputs, costs, alternatives, stress, source-labeled memo, and final evidence-gap abstention to a verified M7b run context without changing its six owner stages. It does not implement a positive evidence-qualified decision, held-portfolio OFZ comparison, or sell/reduce recommendation. Those require a separate validated evidence contract and optimizer redesign; the live M5 exit gate remains open.
+
 ## M6: Evidence-grounded AI decision memo
 
 Tasks:

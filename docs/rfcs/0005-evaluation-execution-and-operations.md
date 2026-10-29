@@ -47,6 +47,10 @@ The local browser POST requires the configured loopback Host and same Origin. An
 
 M7b adds a frozen, versioned synthetic run package and read-only run-ID replay/comparison surfaces. A completed status now requires all six result payloads and their checksums, not just a stage digest. Missing, corrupt, incomplete, or mismatched package/capture data fail closed; last-complete status is not replaced by a failed cycle. The package contains only the compile-time synthetic report fixture, never a live account report, and its retrieval time is checked against analysis as-of. A readback never substitutes current configuration or newly retrieved evidence for pinned historical output. These are local audit controls, not a claim of live point-in-time evaluation or readiness for order submission.
 
+## M5c counterfactual operation (2026-10-29)
+
+The linked hypothetical decision artifact is built only by an explicitly guarded CLI call for a previously published native synthetic run; daily and on-demand owner analysis do not build it. Browser access is read-only and requires both a run ID and synthetic-fixture opt-in. Counterfactual trade legs are not broker orders, and all final M5c classifications abstain. A positive optimizer terminal-wealth comparison is not a paper proposal or shadow-mode result. The artifact can be disabled by omitting the build command; a failed optional build cannot invalidate the parent run. Its checksum is not a signature or production backup control. Owner account reconciliation, complete credit evidence, held-portfolio comparators, and RFC 0005 promotion remain open.
+
 ## Multi-user release
 
 Sharing with others adds tenant-isolated storage and encryption, consent and revocation, token deletion, data export/deletion, role-based access, quotas, source redistribution rights, support and incident communication, and jurisdiction-specific review of investment-advice, brokerage, tax, privacy, and advertising obligations. Public claims use live, net, time-stamped evidence and never imply guaranteed returns.

@@ -101,6 +101,8 @@ M7b extends that mock-only workflow with a versioned run package containing the 
 
 M5b adds a separate, guarded **hypothetical synthetic optimizer demo** after M7. It compares no trade, cash, a priced synthetic OFZ, and any fully documented deposit against a bounded lot-rounded portfolio search and a greedy baseline. It reports costs, stress, and limit slack; it does not use the owner capture or enable recommendations or orders. The owner `proposals` path remains abstaining. See [M5b optimizer research preview](docs/m5b-optimizer.md).
 
+M5c adds an optional, create-only **linked hypothetical counterfactual artifact** for a verified native run. It carries optimizer comparisons, provisional costs and stress, a citation-validated synthetic memo, and final evidence-gap abstention in CLI and browser views. Its invented prices and issuer note do not come from the parent owner capture, and the parent six stages remain unchanged. Counterfactual buy/sell patterns are not recommendations. See [M5c linked hypothetical decision research](docs/m5c-linked-hypothetical-decision.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh
