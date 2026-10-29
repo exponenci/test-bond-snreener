@@ -136,7 +136,7 @@ func (s *PGService) CreateSyntheticVault(ctx context.Context, parentRunID string
 		return VaultMetadata{}, errors.New("SYNTHETIC_VAULT_PARENT_UNVERIFIED")
 	}
 	fixture := syntheticReportFixture()
-	if archive.Package.Report != fixture || archive.Manifest.AsOf.Before(fixture.RetrievedAt) || archive.Manifest.State != "COMPLETE_SYNTHETIC" {
+	if archive.Package.Report != syntheticReportDescriptor() || archive.Manifest.AsOf.Before(fixture.RetrievedAt) || archive.Manifest.State != "COMPLETE_SYNTHETIC" {
 		return VaultMetadata{}, errors.New("SYNTHETIC_VAULT_FIXTURE_MISMATCH")
 	}
 	header := syntheticVaultHeader(archive, time.Now().UTC().Truncate(time.Microsecond))
@@ -220,7 +220,7 @@ func (s *PGService) verifySealed(ctx context.Context, artifactID string, value s
 		return VaultHeader{}, errors.New("SYNTHETIC_VAULT_PARENT_UNVERIFIED")
 	}
 	expected := syntheticVaultHeader(archive, header.ArchivedAt)
-	if header != expected || header.ArchivedAt.Before(archive.Manifest.CompletedAt) || archive.Package.Report != syntheticReportFixture() {
+	if header != expected || header.ArchivedAt.Before(archive.Manifest.CompletedAt) || archive.Package.Report != syntheticReportDescriptor() {
 		return VaultHeader{}, errors.New("SYNTHETIC_VAULT_LINEAGE_MISMATCH")
 	}
 	return header, nil

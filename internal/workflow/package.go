@@ -25,10 +25,12 @@ type ReportFixture struct {
 	Version         string    `json:"version"`
 	Source          string    `json:"source"`
 	RetrievedAt     time.Time `json:"retrieved_at"`
-	StatementCSV    string    `json:"statement_csv"`
+	StatementCSV    string    `json:"statement_csv,omitempty"`
 	StatementSHA256 string    `json:"statement_sha256"`
-	OpeningCSV      string    `json:"opening_csv"`
+	StatementBytes  int       `json:"statement_bytes,omitempty"`
+	OpeningCSV      string    `json:"opening_csv,omitempty"`
 	OpeningSHA256   string    `json:"opening_sha256"`
+	OpeningBytes    int       `json:"opening_bytes,omitempty"`
 }
 
 type StageResult struct {
@@ -48,7 +50,8 @@ type RunPackage struct {
 }
 
 type RunArchive struct {
-	Manifest              Manifest   `json:"manifest"`
+	Manifest Manifest `json:"manifest"`
+	// Package is a verified sanitized view; legacy v2 stored bytes retain their original hash.
 	Package               RunPackage `json:"package"`
 	StorageBackend        string     `json:"storage_backend,omitempty"`
 	ComputeBackend        string     `json:"compute_backend,omitempty"`
@@ -83,6 +86,19 @@ func syntheticReportFixture() ReportFixture {
 		RetrievedAt: syntheticReportRetrievedAt, StatementCSV: syntheticStatementCSV,
 		StatementSHA256: fileHash([]byte(syntheticStatementCSV)), OpeningCSV: syntheticOpeningCSV,
 		OpeningSHA256: fileHash([]byte(syntheticOpeningCSV))}
+}
+
+func syntheticReportDescriptor() ReportFixture {
+	full := syntheticReportFixture()
+	return ReportFixture{Version: full.Version, Source: full.Source, RetrievedAt: full.RetrievedAt, StatementSHA256: full.StatementSHA256, StatementBytes: len(full.StatementCSV), OpeningSHA256: full.OpeningSHA256, OpeningBytes: len(full.OpeningCSV)}
+}
+
+// Only exact compiled synthetic bytes can be rehydrated for deterministic replay.
+func rehydrateSyntheticReport(descriptor ReportFixture) ([]byte, []byte, error) {
+	if descriptor != syntheticReportDescriptor() {
+		return nil, nil, errors.New("synthetic report descriptor mismatch")
+	}
+	return []byte(syntheticStatementCSV), []byte(syntheticOpeningCSV), nil
 }
 
 func packagePath(statePath, runID string) string {
@@ -170,6 +186,9 @@ func validRunID(runID string) bool {
 }
 
 func writePackage(path string, p RunPackage) (string, error) {
+	if p.Version != Version || p.Report != syntheticReportDescriptor() {
+		return "", errors.New("invalid report-free synthetic run package")
+	}
 	data, err := json.Marshal(p)
 	if err != nil {
 		return "", err
@@ -234,17 +253,23 @@ func readPackage(statePath string, m Manifest) (RunPackage, error) {
 	if err := validatePackage(m, p); err != nil {
 		return RunPackage{}, err
 	}
+	// Legacy bytes remain on disk for exact-v2 verification, never in readback.
+	p.Report = syntheticReportDescriptor()
 	return p, nil
 }
 
 func validatePackage(m Manifest, p RunPackage) error {
-	if p.Version != Version || p.RunID != m.RunID || p.CaptureRunID != m.CaptureRunID || !p.AsOf.Equal(m.AsOf) || len(p.Stages) != len(stageOrder) {
+	if !supportedVersion(p.Version) || p.Version != m.Version || p.RunID != m.RunID || p.CaptureRunID != m.CaptureRunID || !p.AsOf.Equal(m.AsOf) || len(p.Stages) != len(stageOrder) {
 		return errors.New("synthetic run package provenance mismatch")
 	}
 	if h, err := digest(p.Config); err != nil || h != m.ConfigSHA256 || p.Config.Mode != "mock" || p.Config.IngestionBackend != "file" {
 		return errors.New("frozen analysis configuration mismatch")
 	}
-	if p.Report != syntheticReportFixture() || p.Report.RetrievedAt.After(m.AsOf) {
+	expectedReport := syntheticReportDescriptor()
+	if p.Version == LegacyVersion {
+		expectedReport = syntheticReportFixture()
+	}
+	if p.Report != expectedReport || p.Report.RetrievedAt.After(m.AsOf) {
 		return errors.New("synthetic report fixture mismatch or future retrieval")
 	}
 	for i, stage := range p.Stages {
@@ -295,7 +320,7 @@ func readArchivedManifest(statePath, runID string) (Manifest, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return Manifest{}, err
 	}
-	if m.Version != Version {
+	if !supportedVersion(m.Version) {
 		return Manifest{}, fmt.Errorf("%w: rerun synthetic analysis with this version", ErrLegacyArchive)
 	}
 	if m.RunID != runID {

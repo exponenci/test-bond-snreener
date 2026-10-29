@@ -25,7 +25,10 @@ import (
 	"github.com/sigaziev/bond-screener/internal/store"
 )
 
-const Version = "m7b-native-run-package-v2"
+const LegacyVersion = "m7b-native-run-package-v2"
+const Version = "m7e-native-run-package-v3"
+
+func supportedVersion(version string) bool { return version == Version || version == LegacyVersion }
 
 var stageOrder = []string{"CAPTURE", "PORTFOLIO", "SCREENER", "ISSUER_DOSSIERS", "PROPOSALS", "MEMOS"}
 var syntheticGaps = []string{"OWNER_ACCOUNTS_UNRECONCILED", "LIVE_SOURCES_NOT_VALIDATED", "NO_ORDER_AUTHORIZATION"}
@@ -166,7 +169,7 @@ func resultHash(m Manifest) (string, error) {
 }
 
 func validateComplete(statePath string, m Manifest, compareArchive bool) error {
-	if m.State != "COMPLETE_SYNTHETIC" || m.Mode != "SYNTHETIC" || m.Version != Version || !m.Synthetic || m.RecommendationsAllowed || m.OrdersAllowed || m.CaptureRunID != m.RunID || len(m.Stages) != len(stageOrder) || m.AsOf.IsZero() || m.StartedAt.IsZero() || m.CompletedAt.IsZero() || m.CompletedAt.Before(m.StartedAt) || len(m.Gaps) != len(syntheticGaps) || m.RunPackageSHA256 == "" {
+	if m.State != "COMPLETE_SYNTHETIC" || m.Mode != "SYNTHETIC" || !supportedVersion(m.Version) || !m.Synthetic || m.RecommendationsAllowed || m.OrdersAllowed || m.CaptureRunID != m.RunID || len(m.Stages) != len(stageOrder) || m.AsOf.IsZero() || m.StartedAt.IsZero() || m.CompletedAt.IsZero() || m.CompletedAt.Before(m.StartedAt) || len(m.Gaps) != len(syntheticGaps) || m.RunPackageSHA256 == "" {
 		return errors.New("invalid completed synthetic manifest")
 	}
 	for i, gap := range syntheticGaps {
@@ -228,7 +231,7 @@ func Load(statePath string) (Status, error) {
 		if err := json.Unmarshal(data, &m); err != nil {
 			return nil, err
 		}
-		if m.Version != Version {
+		if !supportedVersion(m.Version) {
 			return nil, fmt.Errorf("%w: rerun synthetic analysis with this version", ErrLegacyArchive)
 		}
 		if !m.Synthetic {
@@ -405,7 +408,7 @@ func (s *Service) Restore(ctx context.Context) error {
 		if err := json.Unmarshal(data, &m); err != nil {
 			return err
 		}
-		if m.State != "COMPLETE_SYNTHETIC" || m.Version != Version || entry.Name() != m.RunID+".manifest.json" {
+		if m.State != "COMPLETE_SYNTHETIC" || !supportedVersion(m.Version) || entry.Name() != m.RunID+".manifest.json" {
 			return errors.New("invalid synthetic run archive")
 		}
 		committed, err := published(s.Config.StatePath, m)
@@ -494,7 +497,7 @@ func (s *Service) run(ctx context.Context, asOf time.Time, assignedRunID string)
 		return m, err
 	}
 	packageResult := RunPackage{Version: Version, RunID: runID, CaptureRunID: runID, AsOf: m.AsOf,
-		Config: frozenConfig, Report: syntheticReportFixture()}
+		Config: frozenConfig, Report: syntheticReportDescriptor()}
 	if s.Logger != nil {
 		s.Logger.Info("full_analysis_started", "run_id", runID, "synthetic", true)
 	}
@@ -543,7 +546,11 @@ func (s *Service) run(ctx context.Context, asOf time.Time, assignedRunID string)
 	if packageResult.Report.RetrievedAt.After(m.AsOf) {
 		return fail(1, "REPORT_NOT_YET_AVAILABLE", errors.New("synthetic report was retrieved after analysis as-of"))
 	}
-	portfolioResult, err := portfolio.SummaryWithReports(ctx, runID, []byte(packageResult.Report.StatementCSV), []byte(packageResult.Report.OpeningCSV), packageResult.Report.RetrievedAt)
+	statement, opening, err := rehydrateSyntheticReport(packageResult.Report)
+	if err != nil {
+		return fail(1, "REPORT_FIXTURE_INVALID", err)
+	}
+	portfolioResult, err := portfolio.SummaryWithReports(ctx, runID, statement, opening, packageResult.Report.RetrievedAt)
 	if err != nil {
 		return fail(1, "PORTFOLIO_FAILED", err)
 	}

@@ -144,6 +144,9 @@ func TestFrozenRunRejectsInterruptedPublicationAndLaterReport(t *testing.T) {
 	if _, err := LoadRun(cfg.StatePath, failed.RunID); err == nil {
 		t.Fatal("incomplete run had historical stage output")
 	}
+	if _, err := os.Stat(packagePath(cfg.StatePath, failed.RunID)); !os.IsNotExist(err) {
+		t.Fatalf("failed run staged a package: %v", err)
+	}
 }
 
 func TestDocumentedDefaultConfigProducesReadableArchive(t *testing.T) {

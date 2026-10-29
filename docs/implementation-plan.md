@@ -158,6 +158,8 @@ M7c supplies a PostgreSQL-backed archive of the existing synthetic six-stage run
 
 M7d adds a separate synthetic-only encrypted report-fixture vault and a linked-artifact restore drill. Versioned migration 0008 accepts fresh schemas or a verified v7→v8 upgrade; untracked/drifted schemas fail closed. This does not encrypt the preexisting frozen M7b/M7c package, ingest real owner reports, prove full-database recovery, detect rollback of a valid old snapshot, or satisfy the M7 backup/retention/promotion exit criteria. Browser/API expose metadata only; CLI authenticated preview remains ABSTAIN. See [M7d operation](m7d-encrypted-synthetic-report-vault.md).
 
+M7e makes new native and PostgreSQL mock run packages v3 and raw report-input-free: exact invented CSV is replaced by source/version/retrieval/hash/length metadata and rehydrated only from compiled fixture bytes after verification. Exact v2 synthetic archives remain stored unchanged and replayable, while readback suppresses their CSV; unknown or changed inputs fail closed. Six-stage checksums, last-complete semantics, M7d vault links and ABSTAIN persist. Legacy v2 plaintext and derived account detail in new stage/capture archives remain, so real owner confidentiality, retention, live data and M7 promotion gates are still open. See [M7e operation](m7e-report-free-run-package.md).
+
 ## M8: Optional human-approved execution
 
 Tasks:

@@ -41,8 +41,14 @@ func TestPinnedAnalysisReadbackCLI(t *testing.T) {
 	if len(runs) != 2 {
 		t.Fatalf("verified run count = %d", len(runs))
 	}
+	runJSON := nativeCLI(t, "analysis-run", "-config", path, "-run-id", first.RunID, "-json")
+	for _, marker := range []string{"statement_csv", "opening_csv", "account_ref,event_ref,version,supersedes"} {
+		if strings.Contains(string(runJSON), marker) {
+			t.Fatalf("raw report input in CLI readback: %s", marker)
+		}
+	}
 	var archived workflow.RunArchive
-	if err := json.Unmarshal(nativeCLI(t, "analysis-run", "-config", path, "-run-id", first.RunID, "-json"), &archived); err != nil {
+	if err := json.Unmarshal(runJSON, &archived); err != nil {
 		t.Fatal(err)
 	}
 	if archived.Manifest.RunID != first.RunID || archived.Manifest.ResultSHA256 != first.ResultSHA256 || !archived.Manifest.Synthetic || archived.Manifest.RecommendationsAllowed || archived.Manifest.OrdersAllowed {

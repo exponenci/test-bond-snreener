@@ -83,6 +83,11 @@ func TestPinnedSyntheticRunBrowserAndAPI(t *testing.T) {
 	if archive.Code != http.StatusOK {
 		t.Fatalf("archive status %d: %s", archive.Code, archive.Body.String())
 	}
+	for _, marker := range []string{"statement_csv", "opening_csv", "account_ref,event_ref,version,supersedes"} {
+		if strings.Contains(archive.Body.String(), marker) {
+			t.Fatalf("raw report input in pinned API response: %s", marker)
+		}
+	}
 	var pinned workflow.RunArchive
 	if err := json.Unmarshal(archive.Body.Bytes(), &pinned); err != nil || pinned.Manifest.ResultSHA256 != first.ResultSHA256 {
 		t.Fatalf("wrong archive: %v %+v", err, pinned.Manifest)

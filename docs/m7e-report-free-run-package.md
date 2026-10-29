@@ -1,0 +1,17 @@
+# M7e: raw report-input-free synthetic run packages
+
+M7e writes version `m7e-native-run-package-v3` for new native and PostgreSQL mock analyses. It removes the exact invented statement/opening CSV input bytes from newly written run-package and staging JSON. The package pins fixture source/version, retrieval UTC time, SHA-256s and byte lengths. Replay validates those fields against the sole compile-time synthetic fixture and rehydrates its bytes only in memory. The same six stage results/checksums, capture/manifest hashes, last-complete behavior, and ABSTAIN outcome remain.
+
+This is a narrow raw-input removal, **not** end-to-end confidentiality or real-owner ingestion. The `PORTFOLIO` stage and capture still contain derived synthetic account identifiers, balances and incidents in plaintext; old v2 packages retain invented CSV on disk and may transiently stage it during readback. Never use this archive path for real statements or owner accounts. No broker token, live endpoint, recommendation, or order path is added.
+
+## Operate and inspect
+
+With `configs/local.example.json`, run `bondctl analyze -json`, then `bondctl analysis-run -run-id <id> -json` or `bondctl analysis-replay -run-id <id> -json`. The loopback `/api/analysis/run?run_id=<id>` exposes the same sanitized package view. PostgreSQL uses the existing `configs/ingestion.example.json` and native database setup from M7c; no migration or Docker is needed. New v3 runs carry report hashes/lengths rather than CSV fields. The vault commands from M7d continue to bind a separately encrypted fixture copy to either verified v2 or v3 parent hashes; that later copy is never historical input.
+
+`RunPackageSHA256` hashes the **stored** package bytes. For a verified v2 archive, readback deliberately replaces the CSV fields with the v3-style descriptor; its JSON is a sanitized view, not a byte-identical export of that historical package. Rehashing readback JSON will not reproduce the archived package SHA-256. Stored v2 bytes and their historical result/stage hashes are not rewritten. Exact v2 synthetic fixtures replay; changed CSV (even with recomputed archive hashes), missing data, v1 and unknown versions fail closed.
+
+To stop new analyses, stop `bondctl serve`; for native files, `bondctl analysis-pause -config <config>` also blocks new runs while preserving read-only inspection. For PostgreSQL, stop the service and revoke database write access if necessary; there is no persisted PG pause switch. A rollback to an older binary must use an isolated state path or schema for **new** writes because older readers may reject v3; retain the older binary and original files for old-version inspection. Do not relabel, delete, or rewrite v2 archives as a migration. Legacy plaintext synthetic archives need a separate retention decision; M7e does not erase them.
+
+## Verification and open gates
+
+Run `go fmt ./...`, `go vet ./...`, and `go test -count=1 ./...`. With a disposable native PostgreSQL database, set `BOND_TEST_DATABASE_URL=<test-dsn>` and rerun `go test -count=1 ./internal/workflow ./cmd/bondctl ./internal/web`; each integration test uses its own fresh schema. Tests check exact legacy-v2 wire encoding and fixture refusal, native/PG v3 byte absence, CLI/API redaction, deterministic replay, failed-run publication, and vault linkage across v2/v3. There is no production key custody, encrypted derived-account archive, real report parser/rights validation, or owner-data retention policy. Those and RFC 0005 promotion gates remain open.

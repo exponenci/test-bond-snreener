@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -60,6 +61,17 @@ func TestPGSyntheticRunReadbackFailureAndReplay(t *testing.T) {
 	}
 	if m.State != "COMPLETE_SYNTHETIC" || len(m.Stages) != 6 || m.RecommendationsAllowed || m.OrdersAllowed {
 		t.Fatalf("unsafe manifest: %+v", m)
+	}
+	var storedManifest, storedPackage, storedCapture, requestedConfig []byte
+	if err := db.QueryRowContext(ctx, `SELECT r.manifest_bytes,r.package_bytes,r.capture_bytes,a.requested_config_bytes FROM synthetic_workflow_archives r JOIN synthetic_workflow_attempts a USING(run_id) WHERE r.run_id=$1`, m.RunID).Scan(&storedManifest, &storedPackage, &storedCapture, &requestedConfig); err != nil {
+		t.Fatal(err)
+	}
+	for _, blob := range [][]byte{storedManifest, storedPackage, storedCapture, requestedConfig} {
+		for _, marker := range reportInputMarkers() {
+			if bytes.Contains(blob, marker) {
+				t.Fatal("raw report input in PostgreSQL v3 run archive")
+			}
+		}
 	}
 	archived, err := s.LoadRun(ctx, m.RunID)
 	if err != nil {

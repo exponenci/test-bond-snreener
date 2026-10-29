@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func TestSyntheticVaultEncryptPreviewAndFailClosed(t *testing.T) {
 		t.Fatal("vault row mutated")
 	}
 	archived, err := s.LoadRun(ctx, m.RunID)
-	if err != nil || archived.Manifest.ResultSHA256 != m.ResultSHA256 || archived.Package.Report != syntheticReportFixture() {
+	if err != nil || archived.Manifest.ResultSHA256 != m.ResultSHA256 || archived.Package.Report != syntheticReportDescriptor() {
 		t.Fatalf("parent run changed: %v", err)
 	}
 }
@@ -139,6 +140,80 @@ func TestSyntheticVaultEncryptedExportAndRestore(t *testing.T) {
 	}
 	if _, err := target.RestoreSyntheticVault(ctx, make([]byte, 100001), key); err == nil {
 		t.Fatal("oversize export accepted")
+	}
+}
+
+func TestLegacyV2ParentVaultStillPreviewsAndRestores(t *testing.T) {
+	ctx := context.Background()
+	sourceDB := workflowTestDB(t)
+	targetDB := workflowTestDB(t)
+	statePath, m := frozenRun(t)
+	a, err := LoadRun(statePath, m.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = installLegacyArchive(t, statePath, m, exactLegacyPackage(t, a.Package))
+	manifestBytes, err := os.ReadFile(archivePath(statePath, m.RunID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageBytes, err := os.ReadFile(packagePath(statePath, m.RunID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	captureBytes, err := os.ReadFile(bundlePath(statePath, m.RunID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(t)
+	cfg.IngestionBackend = "postgres"
+	requestedBytes, err := json.Marshal(cfg.AnalysisSnapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sourceDB.ExecContext(ctx, `INSERT INTO synthetic_workflow_attempts (run_id,as_of,started_at,completed_at,state,requested_config_sha256,requested_config_bytes,compute_config_sha256,manifest_json) VALUES ($1,$2,$3,$4,'COMPLETE_SYNTHETIC',$5,$6,$7,$8)`, m.RunID, m.AsOf, m.StartedAt, m.CompletedAt, fileHash(requestedBytes), requestedBytes, m.ConfigSHA256, manifestBytes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sourceDB.ExecContext(ctx, `INSERT INTO synthetic_workflow_archives (run_id,manifest_bytes,package_bytes,capture_bytes,manifest_sha256,package_sha256,capture_sha256,is_synthetic) VALUES ($1,$2,$3,$4,$5,$6,$7,true)`, m.RunID, manifestBytes, packageBytes, captureBytes, fileHash(manifestBytes), fileHash(packageBytes), fileHash(captureBytes)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sourceDB.ExecContext(ctx, `UPDATE synthetic_workflow_head SET latest_run_id=$1,last_complete_run_id=$1 WHERE singleton=true`, m.RunID); err != nil {
+		t.Fatal(err)
+	}
+	source := NewPG(sourceDB, cfg, nil)
+	parent, err := source.LoadRun(ctx, m.RunID)
+	if err != nil || parent.Manifest.ResultSHA256 != m.ResultSHA256 || parent.Package.Report != syntheticReportDescriptor() {
+		t.Fatalf("legacy parent readback: %v", err)
+	}
+	readback, err := json.Marshal(parent)
+	if err != nil || bytes.Contains(readback, []byte("statement_csv")) || bytes.Contains(readback, []byte(syntheticStatementCSV)) {
+		t.Fatalf("legacy PostgreSQL readback leaked report input: %v", err)
+	}
+	if _, err := source.ReplayRun(ctx, m.RunID, cfg); err != nil {
+		t.Fatalf("legacy PostgreSQL replay: %v", err)
+	}
+	key := randomVaultKey(t)
+	meta, err := source.CreateSyntheticVault(ctx, m.RunID, key)
+	if err != nil || meta.Header.ParentPackageSHA256 != m.RunPackageSHA256 || meta.Header.ParentResultSHA256 != m.ResultSHA256 {
+		t.Fatalf("legacy vault parent linkage: %+v %v", meta, err)
+	}
+	if _, err := source.PreviewSyntheticVault(ctx, meta.Header.ArtifactID, key); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := source.VaultStatus(ctx, meta.Header.ArtifactID); err != nil || status.State != "SEALED_METADATA_VERIFIED_CONTENT_UNOPENED" {
+		t.Fatalf("legacy vault status: %+v %v", status, err)
+	}
+	exported, err := source.ExportEncryptedVault(ctx, meta.Header.ArtifactID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := NewPG(targetDB, cfg, nil)
+	copyVaultParent(t, source, target, m.RunID)
+	if _, err := target.RestoreSyntheticVault(ctx, exported, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.PreviewSyntheticVault(ctx, meta.Header.ArtifactID, key); err != nil {
+		t.Fatal(err)
 	}
 }
 

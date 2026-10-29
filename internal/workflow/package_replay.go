@@ -37,7 +37,11 @@ func verifyRecomputed(ctx context.Context, archive RunArchive, repository *inges
 		return err
 	}
 	portfolioService := app.PortfolioService{Reader: repository}
-	portfolio, err := portfolioService.SummaryWithReports(ctx, m.RunID, []byte(p.Report.StatementCSV), []byte(p.Report.OpeningCSV), p.Report.RetrievedAt)
+	statement, opening, err := rehydrateSyntheticReport(p.Report)
+	if err != nil {
+		return err
+	}
+	portfolio, err := portfolioService.SummaryWithReports(ctx, m.RunID, statement, opening, p.Report.RetrievedAt)
 	if err != nil {
 		return err
 	}
