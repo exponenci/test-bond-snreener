@@ -97,6 +97,12 @@ Bond quote Quotation is a percent of current nominal per piece; book quantities 
 
 This isolated module adds no migration/protobuf change, owner recommendation, order capability, token path, or promotion of M1b's strict fixture JSON subset. Live interoperability, full inventory/pagination limits, historical corrections, MOEX/CBR cross-checks, account eligibility and source rights require a later reviewed milestone.
 
+## M1d offline reference contract probe (2026-10-29)
+
+An isolated `internal/connectors/reference` package adds a versioned in-memory **synthetic** MOEX ISS listing-page fixture contract and a typed CBR zero-curve table-transcription contract. The MOEX loopback GET checks bounded `start` pagination, stable table metadata/columns, composite `BOARDID+SECID` and exact ISIN consistency; it does not establish actual listing coverage, T-Invest UID mapping, owner eligibility, default/delist history, market prices, or live endpoint compatibility. The CBR fixture retains a dated 12-tenor percent-per-annum row as exact integer basis points, retrieval time, raw transcription checksum and unresolved same-date revisions. It is not a SOAP/HTML adapter; neither source has a verified per-row publication time here. Both outputs are always `DecisionReady=false` and stay disconnected from the owner pipeline and broker actions.
+
+MOEX's current ISS notice requires an agreement for profit-related use; accessible or delayed pages do not confer decision-use or redistribution rights. Authentication, subscription and schema/columns verification are later gates. The CBR table is a published benchmark shape, not a validated investable OFZ curve or trading calendar. No migration, protobuf contract, CLI/browser route, live credentials, endpoint or recommendation changes are implied. See [M1d contract notes](../m1d-reference-coverage.md).
+
 ## Acceptance criteria
 
 - Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.
