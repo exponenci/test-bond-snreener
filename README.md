@@ -103,6 +103,8 @@ M5b adds a separate, guarded **hypothetical synthetic optimizer demo** after M7.
 
 M5c adds an optional, create-only **linked hypothetical counterfactual artifact** for a verified native run. It carries optimizer comparisons, provisional costs and stress, a citation-validated synthetic memo, and final evidence-gap abstention in CLI and browser views. Its invented prices and issuer note do not come from the parent owner capture, and the parent six stages remain unchanged. Counterfactual buy/sell patterns are not recommendations. See [M5c linked hypothetical decision research](docs/m5c-linked-hypothetical-decision.md).
 
+M1b adds an **offline-only** loopback T-Invest REST contract probe for ordinary accounts, positions/cash, active orders, and cursor-paginated operations. It is a developer test module, not wired to the CLI, browser, owner analysis, or live provider. Its partial snapshots always block decisions. Bond terms/quotes, MOEX/CBR adapters, live protocol validation, and account reconciliation remain open. See [M1b offline provider contracts](docs/m1b-provider-contracts.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

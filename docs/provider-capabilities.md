@@ -1,10 +1,12 @@
 # Provider Capability and Verification Register
 
 - Status: Unverified for live use
-- Updated: 2026-10-28
+- Updated: 2026-10-29
 - Evidence available: synthetic fixtures and the prior source survey in [architecture options](architecture-options.md); no account token, live account read, five-bond mapping, or terms review in this milestone
 
 M1 adds durable synthetic two-account capture and replay. This exercises connector and storage behavior only; every live capability in the table remains unverified.
+
+M1b adds an isolated **offline loopback** REST contract probe for four account-side methods. It does not connect to T-Invest or join the owner workflow. The current official T-Bank documentation supports the request/field mapping in [M1b contract notes](m1b-provider-contracts.md), but there is no live response, token, observed quota, account reconciliation, or bond coverage proof. Synthetic `httptest` success is not interoperability evidence.
 
 M3 extends the synthetic capture with six hypothetical accessible bonds, per-bond qualification/trading flags, bid/ask depth, 20-day liquidity windows, and three hypothetical curve tenors. Its `SYNTHETIC_PARTIAL` coverage marker explicitly means neither the live T-Invest accessible inventory nor the complete MOEX bond universe has been checked. Unknown owner qualification/test status and absent bid/ask remain blocking gaps, not inferred permission or executable prices. Apply migration `0004_market_sources.up.sql` after migration 0003 before running this fixture with PostgreSQL.
 
@@ -12,8 +14,8 @@ This is a checklist for the M0 provider spike, not a claim that a source is comp
 
 | Capability | Intended source | Current proof | Required live check and fallback |
 |---|---|---|---|
-| Ordinary accounts, portfolio, cash, blocked positions, pending orders | T-Invest | Mock only | Read every configured account and reconcile account-level and consolidated totals. Block recommendations on incomplete state. |
-| Historical operations, coupon, amortization, commissions, tax withholding, transfers | T-Invest; owner report/export | Mock only | Establish earliest available date, pagination, corrections, stable identity, units, and opening balance. Import a report when history is insufficient; mark unresolved cost basis and duplicate conflicts. |
+| Ordinary accounts, portfolio, cash, blocked positions, pending orders | T-Invest | Offline four-method REST-shape probe only | Read every configured ordinary account and reconcile account-level and consolidated totals. Probe excludes non-ordinary accounts and rejects unrepresented derivatives; no atomic multi-account capture. Block recommendations on incomplete state. |
+| Historical operations, coupon, amortization, commissions, tax withholding, transfers | T-Invest; owner report/export | Offline cursor-pagination shape test only | Establish earliest available date, pagination, mutable IDs/corrections, units, and opening balance. Import a report when history is insufficient; mark unresolved cost basis and duplicate conflicts. |
 | Bond identifiers, terms, schedule, offers, qualification, trading state | T-Invest with MOEX/reference cross-check | Mock only | Map at least five representative issues across sources; check current and historical terms, amortization, multiple cash flows on a date, and eligibility. Unsupported structures remain inventory-only. |
 | Executable quotes, depth, lot size, turnover, historical liquidity | T-Invest and MOEX | Mock only | Check bid/ask timestamps, quantity, clean/dirty convention, units, history gaps, rate limits, and storage terms. Last trade alone cannot justify a proposed order. |
 | OFZ benchmark curve and market calendar | CBR and/or MOEX | Mock only | Verify historical retrieval, publication time, revisions, holiday coverage, curve fit, and permitted storage. Missing curve blocks relative-value claims. |
