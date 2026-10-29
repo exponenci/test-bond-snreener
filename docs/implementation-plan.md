@@ -124,6 +124,8 @@ Tasks:
 
 Exit criteria: proposals obey all hard constraints after rounding, improve the declared objective under stated assumptions, and remain stable under reasonable perturbations.
 
+M5b implements the bounded optimizer comparison only on an isolated reconciled hypothetical fixture, with a guarded CLI/browser research demo. It establishes deterministic cost, cash, depth, stress, and limit checks for that fixture. It does not meet the live M5 exit gate: owner reconciliation, verified market/issuer/tax inputs, wider perturbation evidence, and durable proposal persistence remain open. The captured owner proposal still abstains.
+
 ## M6: Evidence-grounded AI decision memo
 
 Tasks:

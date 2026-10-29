@@ -13,12 +13,14 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sort"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
+	"github.com/sigaziev/bond-screener/internal/analytics/optimizer"
 	"github.com/sigaziev/bond-screener/internal/analytics/replay"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
@@ -39,7 +41,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <analyze|analysis-status|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <analyze|analysis-status|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -83,6 +85,17 @@ func run(args []string, logger *slog.Logger) error {
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		return err
+	}
+	if command == "optimizer-demo" {
+		if !*syntheticFixture || *runID != "" {
+			return errors.New("optimizer-demo requires -synthetic-fixture and does not accept a capture run ID")
+		}
+		demo, err := app.BuildOptimizerDemo()
+		if err != nil {
+			return err
+		}
+		logger.Info("synthetic_optimizer_demo_completed", "input_sha256", demo.Result.InputSHA256, "result_sha256", demo.Result.ResultSHA256, "state", demo.Result.State)
+		return writeOptimizerDemo(os.Stdout, demo, *jsonOutput)
 	}
 	if cfg.IngestionBackend == "postgres" && (command == "analysis-pause" || command == "analysis-resume") {
 		return errors.New("analysis pause controls are native mock file mode only")
@@ -489,6 +502,74 @@ func run(args []string, logger *slog.Logger) error {
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+func writeOptimizerDemo(out io.Writer, demo app.OptimizerDemo, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(demo)
+	}
+	if _, err := fmt.Fprintf(out, "Hypothetical synthetic optimizer research preview: %s\nFixture: %s; as of: %s; horizon: %s\nState: %s; confidence: %s; reasons: %v\nRecommendations and orders: disabled.\n", demo.Label, demo.CaptureRef, demo.AsOf.Format(time.RFC3339), demo.Horizon.Format("2006-01-02"), demo.Result.State, demo.Result.Confidence, demo.Result.ReasonCodes); err != nil {
+		return err
+	}
+	for _, p := range []struct {
+		name string
+		view optimizer.PortfolioView
+	}{{"Current", demo.Result.Current}, {"Greedy baseline", demo.Result.Greedy}, {"Best bounded fixture allocation", demo.Result.Proposed}} {
+		if len(p.view.Lots) == 0 {
+			if _, err := fmt.Fprintf(out, "%s: unavailable; optimization stopped at a gate.\n", p.name); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := writeOptimizerView(out, p.name, p.view); err != nil {
+			return err
+		}
+	}
+	if len(demo.Result.Proposed.Lots) > 0 {
+		if _, err := fmt.Fprintf(out, "Best alternative: %s; improvement: %d kopecks; evaluated states: %d; one-basis-point cost check passed: %t\n", demo.Result.BestAlternativeKind, demo.Result.ImprovementKopecks, demo.Result.StatesEvaluated, demo.Result.OneBPSCostCheckPass); err != nil {
+			return err
+		}
+	} else if _, err := fmt.Fprintf(out, "Best priced alternative: %s; optimization stopped at a gate.\n", demo.Result.BestAlternativeKind); err != nil {
+		return err
+	}
+	for _, alt := range demo.Result.Alternatives {
+		value := "unpriced"
+		if alt.Priced {
+			value = fmt.Sprintf("%d kopecks", alt.TerminalNetKopecks)
+		}
+		if _, err := fmt.Fprintf(out, "Alternative %s: net=%s reason=%s source=%s\n", alt.Kind, value, alt.Reason, alt.SourceRef); err != nil {
+			return err
+		}
+	}
+	_, err := fmt.Fprintf(out, "Engine: %s; input: %s; result: %s\n", demo.Result.Version, demo.Result.InputSHA256, demo.Result.ResultSHA256)
+	return err
+}
+
+func writeOptimizerView(out io.Writer, name string, view optimizer.PortfolioView) error {
+	if _, err := fmt.Fprintf(out, "%s: cash=%d NAV=%d terminal-net=%d interim-stress-loss=%d terminal-stress-loss=%d turnover=%d kopecks\n", name, view.CashKopecks, view.NAVKopecks, view.BaseTerminalNetKopecks, view.CombinedInterimLossKopecks, view.CombinedTerminalLossKopecks, view.TurnoverKopecks); err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(view.Lots))
+	for id := range view.Lots {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if _, err := fmt.Fprintf(out, "  Hypothetical holding %s: %d lots\n", id, view.Lots[id]); err != nil {
+			return err
+		}
+	}
+	limits := make([]string, 0, len(view.ConstraintSlackBPS))
+	for code := range view.ConstraintSlackBPS {
+		limits = append(limits, code)
+	}
+	sort.Strings(limits)
+	for _, code := range limits {
+		if _, err := fmt.Fprintf(out, "  Constraint slack %s: %d %s\n", code, view.ConstraintSlackBPS[code], view.ConstraintSlackUnits[code]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func requiresAnalysisReader(command string) bool {
