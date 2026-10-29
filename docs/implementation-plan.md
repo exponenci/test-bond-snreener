@@ -128,6 +128,8 @@ M5b implements the bounded optimizer comparison only on an isolated reconciled h
 
 M5c adds an optional run-linked, create-only hypothetical counterfactual artifact and CLI/browser readback. It pins optimizer inputs, costs, alternatives, stress, source-labeled memo, and final evidence-gap abstention to a verified M7b run context without changing its six owner stages. It does not implement a positive evidence-qualified decision, held-portfolio OFZ comparison, or sell/reduce recommendation. Those require a separate validated evidence contract and optimizer redesign; the live M5 exit gate remains open.
 
+M5d adds a separate guarded native CLI/browser research demo with SHA-pinned synthetic fixed-rate RUB schedules, buyer entitlement, actual adjusted payment dates, amortization, full-call and known-default handling, and an explicit hypothetical horizon exit or abstention. The dated scenario accepts only verified projection proofs; it does not promote M1e unknown-publication observations or modify M5c v1 archives. Integer money, conservatively rounded integer rate-risk bounds, 4 bp operation fees, provisional 15% tax, cash/depth/turnover and combined-stress limits are tested on an independently labeled one-lot fixture. The synthetic positive comparator does **not** meet the M5 exit criteria: real accounts, future exit evidence, multi-lot tax/fees, live source coverage, owner-approved risk assumptions, durable proposal provenance, and historical/out-of-sample evidence remain open. The owner proposal remains `ABSTAIN`.
+
 ## M6: Evidence-grounded AI decision memo
 
 Tasks:

@@ -43,7 +43,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -100,6 +100,21 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		logger.Info("synthetic_optimizer_demo_completed", "input_sha256", demo.Result.InputSHA256, "result_sha256", demo.Result.ResultSHA256, "state", demo.Result.State)
 		return writeOptimizerDemo(os.Stdout, demo, *jsonOutput)
+	}
+	if command == "dated-optimizer-demo" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" {
+			return errors.New("dated-optimizer-demo requires native mock mode, -synthetic-fixture and no capture run ID")
+		}
+		demo, err := app.BuildDatedOptimizerDemo()
+		if err != nil {
+			return err
+		}
+		logger.Info("hypothetical_dated_comparison_completed", "input_sha256", demo.Result.InputSHA256, "result_sha256", demo.Result.ResultSHA256, "state", demo.Result.State)
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(demo)
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Hypothetical dated cash-flow research only. As of %s; Moscow horizon %s. State %s; reasons %v. Recommendations and orders disabled. Input %s; result %s.\n", demo.AsOf.Format(time.RFC3339), demo.Horizon.Format("2006-01-02"), demo.Result.State, demo.Result.ReasonCodes, demo.Result.InputSHA256, demo.Result.ResultSHA256)
+		return err
 	}
 	if command == "hypothetical-decision-build" || command == "hypothetical-decision" || command == "hypothetical-decision-replay" {
 		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID == "" || *leftRunID != "" || *rightRunID != "" {

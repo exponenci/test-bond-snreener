@@ -12,6 +12,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/dated"
 	"github.com/sigaziev/bond-screener/internal/analytics/scenario"
 	"github.com/sigaziev/bond-screener/internal/policy/proposal"
 )
@@ -76,6 +77,8 @@ type Input struct {
 	Instruments  []Instrument       `json:"instruments"`
 	Deposit      *Deposit           `json:"deposit,omitempty"`
 	MaxStates    int64              `json:"max_states"`
+	datedProofs  map[string]dated.Verified
+	datedHash    string
 }
 
 type Trade struct {
@@ -134,6 +137,13 @@ type Result struct {
 // Evaluate is deliberately bounded. Every enumerated vector is rebuilt from
 // immutable one-lot inputs and checked after rounding, including both stress gates.
 func Evaluate(in Input) (Result, error) {
+	if in.datedProofs != nil {
+		return Result{}, errors.New("dated inputs require EvaluateDated")
+	}
+	return evaluate(in)
+}
+
+func evaluate(in Input) (Result, error) {
 	if err := validate(in); err != nil {
 		return Result{}, err
 	}
@@ -143,6 +153,9 @@ func Evaluate(in Input) (Result, error) {
 	}{Version, in})
 	h := sha256.Sum256(raw)
 	r := Result{Version: Version, InputSHA256: hex.EncodeToString(h[:]), State: "ABSTAIN", Synthetic: true, Confidence: "SYNTHETIC_ONLY", ReasonCodes: []string{}, Alternatives: []Alternative{}}
+	if in.datedProofs != nil {
+		r.Version, r.InputSHA256 = DatedVersion, in.datedHash
+	}
 	for _, c := range gateCodes(in.Gates, in.Limits) {
 		r.ReasonCodes = append(r.ReasonCodes, c)
 	}
@@ -300,18 +313,32 @@ func validate(in Input) error {
 		if id == "" || seen[id] || x.CurrentLots < 0 || x.MaxLots < x.CurrentLots || x.MaxLots > 100 || x.AvailableSellLots < x.CurrentLots || x.BidCleanKopecks <= 0 || x.AskCleanKopecks < x.BidCleanKopecks || x.AccruedKopecks < 0 || x.BuySlippageKopecks < 0 || x.SellSlippageKopecks < 0 || x.TaxBasisKopecks < 0 || x.FuturePrincipalKopecks < 0 || x.FutureCouponKopecks < 0 || x.FutureTaxKopecks < 0 || x.FutureExitCostKopecks < 0 || x.QuoteSourceRef == "" || x.TermsSourceRef == "" || x.TaxSourceRef == "" || x.CostSourceRef == "" || x.ReferenceSourceRef == "" || x.QuoteAsOf.IsZero() || x.QuoteAsOf.After(in.Current.AsOf) || in.Current.AsOf.Sub(x.QuoteAsOf) > time.Duration(in.Limits.MaxQuoteAgeSeconds)*time.Second || x.BuyDepthLots < 0 || x.SellDepthLots < 0 || x.TurnoverLotsPerDay <= 0 || x.DepthSourceRef == "" || x.DepthAsOf.IsZero() || x.DepthAsOf.After(in.Current.AsOf) || in.Current.AsOf.Sub(x.DepthAsOf) > time.Duration(in.Limits.MaxQuoteAgeSeconds)*time.Second || !x.Eligible || x.Position.Lots != 1 {
 			return fmt.Errorf("unpriced or invalid instrument %q", id)
 		}
-		if !containsRef(x.Position.SourceRefs, x.QuoteSourceRef) || !containsRef(x.Position.SourceRefs, x.TermsSourceRef) || !containsRef(x.Position.SourceRefs, x.DepthSourceRef) || !containsRef(x.Position.SourceRefs, x.Position.LiquiditySourceRef) || x.Position.Maturity.After(in.Current.Horizon) {
+		if !containsRef(x.Position.SourceRefs, x.QuoteSourceRef) || !containsRef(x.Position.SourceRefs, x.TermsSourceRef) || !containsRef(x.Position.SourceRefs, x.DepthSourceRef) || !containsRef(x.Position.SourceRefs, x.Position.LiquiditySourceRef) || x.Position.Maturity.After(in.Current.Horizon) && in.datedProofs == nil {
 			return errors.New("position source lineage or horizon exit costs unverified")
 		}
 		receipts, receiptsOK := sum(x.FuturePrincipalKopecks, x.FutureCouponKopecks)
-		gain, gainOK := sum(x.FuturePrincipalKopecks, -x.TaxBasisKopecks)
-		if gain < 0 {
-			gain = 0
+		if !receiptsOK || receipts != x.Position.FutureReceiptsKopecks {
+			return errors.New("future receipts do not reconcile")
 		}
-		taxable, taxableOK := sum(x.FutureCouponKopecks, gain)
-		futureTax, taxOK := bpsCeil(taxable, 1500)
-		if !receiptsOK || !gainOK || !taxableOK || !taxOK || receipts != x.Position.FutureReceiptsKopecks || futureTax != x.FutureTaxKopecks {
-			return errors.New("future receipts or provisional tax do not reconcile")
+		if in.datedProofs != nil {
+			proof, ok := in.datedProofs[id]
+			if !ok {
+				return errors.New("dated instrument proof missing")
+			}
+			projection, err := proof.Projection()
+			if err != nil || x.FuturePrincipalKopecks != projection.PrincipalCashKopecks || x.FutureCouponKopecks != projection.CouponKopecks || x.FutureTaxKopecks != projection.ProvisionalTaxKopecks || x.FutureExitCostKopecks != projection.ExitFeeKopecks+projection.ExitSlippageKopecks || x.Position.FutureReceiptsKopecks != projection.ReceiptsKopecks || x.Position.HorizonExitKopecks != projection.ExitGrossKopecks || x.Position.ExitStressKopecks != projection.ExitStressKopecks || x.Position.ResidualPrincipalKopecks != projection.ResidualPrincipalKopecks || x.Position.DatedProjectionSHA256 != projection.ResultSHA256 || x.TermsSourceRef != projection.TermsSourceRef || !x.Position.Maturity.After(in.Current.Horizon) && projection.ResidualPrincipalKopecks > 0 {
+				return errors.New("dated aggregates or source lineage differ from projection")
+			}
+		} else {
+			gain, gainOK := sum(x.FuturePrincipalKopecks, -x.TaxBasisKopecks)
+			if gain < 0 {
+				gain = 0
+			}
+			taxable, taxableOK := sum(x.FutureCouponKopecks, gain)
+			futureTax, taxOK := bpsCeil(taxable, 1500)
+			if !gainOK || !taxableOK || !taxOK || futureTax != x.FutureTaxKopecks {
+				return errors.New("provisional tax does not reconcile")
+			}
 		}
 		seen[id] = true
 		if x.CurrentLots > 0 {
@@ -333,7 +360,19 @@ func validate(in Input) error {
 		if x.CurrentLots == 0 && x.TaxBasisKopecks != ask || x.CurrentLots > 0 && x.MaxLots > x.CurrentLots {
 			return errors.New("new-lot tax basis must equal dirty acquisition ask; mixed historical lots unsupported")
 		}
-		if !adequateDV01(x.Position.CurrentValueKopecks, x.Position.DurationBPSYears, x.Position.DV01KopecksPerBP) || x.Position.HorizonExitKopecks > 0 && !adequateDV01(x.Position.HorizonExitKopecks, x.Position.DurationBPSYears, x.Position.ExitDV01KopecksPerBP) {
+		exitDuration := x.Position.DurationBPSYears
+		if in.datedProofs != nil {
+			proof, ok := in.datedProofs[x.Position.InstrumentRef]
+			if !ok {
+				return errors.New("dated risk proof missing")
+			}
+			projection, err := proof.Projection()
+			if err != nil || x.Position.DurationBPSYears != projection.DurationBPSYears || x.Position.DV01KopecksPerBP != projection.DV01KopecksPerBP || x.Position.ExitDV01KopecksPerBP != projection.ExitDV01KopecksPerBP {
+				return errors.New("dated risk differs from source projection")
+			}
+			exitDuration = projection.ExitDurationBPSYears
+		}
+		if !adequateDV01(x.Position.CurrentValueKopecks, x.Position.DurationBPSYears, x.Position.DV01KopecksPerBP) || x.Position.HorizonExitKopecks > 0 && !adequateDV01(x.Position.HorizonExitKopecks, exitDuration, x.Position.ExitDV01KopecksPerBP) {
 			return errors.New("duration and DV01 sensitivity inconsistent")
 		}
 		if !x.Position.IsOFZ {
@@ -346,7 +385,12 @@ func validate(in Input) error {
 	if len(expected) != countHeld(in.Instruments) {
 		return errors.New("current holdings absent from universe")
 	}
-	_, err := scenario.Evaluate(in.Current)
+	var err error
+	if in.datedProofs != nil {
+		_, err = scenario.EvaluateDated(in.Current, in.datedProofs)
+	} else {
+		_, err = scenario.Evaluate(in.Current)
+	}
 	return err
 }
 
@@ -537,7 +581,13 @@ func build(in Input, lots []int64, extraBPS int64) (PortfolioView, bool, string)
 	p.VerifiedNAVKopecks = nav
 	v.CashKopecks = p.CashKopecks
 	v.NAVKopecks = nav
-	s, err := scenario.Evaluate(p)
+	var s scenario.Result
+	var err error
+	if in.datedProofs != nil {
+		s, err = scenario.EvaluateDated(p, in.datedProofs)
+	} else {
+		s, err = scenario.Evaluate(p)
+	}
 	if err != nil {
 		return v, false, "SCENARIO_" + err.Error()
 	}
@@ -709,7 +759,7 @@ func slackBPS(amount *big.Int, nav, limit int64) int64 {
 func currentPass(in Input, v PortfolioView) bool { return hardPass(in, in.Current, v) }
 func scale(p scenario.Position, n int64) (scenario.Position, bool) {
 	p.Lots = n
-	values := []*int64{&p.CurrentValueKopecks, &p.FutureReceiptsKopecks, &p.HorizonExitKopecks, &p.PrincipalRiskKopecks, &p.DV01KopecksPerBP, &p.ExitDV01KopecksPerBP}
+	values := []*int64{&p.CurrentValueKopecks, &p.FutureReceiptsKopecks, &p.HorizonExitKopecks, &p.PrincipalRiskKopecks, &p.DV01KopecksPerBP, &p.ExitDV01KopecksPerBP, &p.ResidualPrincipalKopecks, &p.ExitStressKopecks}
 	for _, v := range values {
 		z, ok := product(*v, n)
 		if !ok {
@@ -722,6 +772,16 @@ func scale(p scenario.Position, n int64) (scenario.Position, bool) {
 		return p, false
 	}
 	p.BaseLiquidationDays = days
+	if p.DatedReceipts != nil {
+		p.DatedReceipts = append([]scenario.DatedReceipt{}, p.DatedReceipts...)
+		for i := range p.DatedReceipts {
+			amount, ok := product(p.DatedReceipts[i].AmountKopecks, n)
+			if !ok {
+				return p, false
+			}
+			p.DatedReceipts[i].AmountKopecks = amount
+		}
+	}
 	return p, true
 }
 func product(a, b int64) (int64, bool) {

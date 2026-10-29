@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"sort"
 	"time"
+
+	"github.com/sigaziev/bond-screener/internal/analytics/dated"
 )
 
 const EngineVersion = "m5-scenario-v1"
@@ -13,29 +15,40 @@ const EngineVersion = "m5-scenario-v1"
 var ErrStressedLiquidationCapacity = errors.New("STRESSED_LIQUIDATION_CAPACITY_UNPRICED")
 
 type Position struct {
-	InstrumentRef         string    `json:"instrument_ref"`
-	IssuerRef             string    `json:"issuer_ref"`
-	GroupRef              string    `json:"group_ref"`
-	Sector                string    `json:"sector"`
-	Currency              string    `json:"currency"`
-	FXSourceRef           string    `json:"fx_source_ref,omitempty"`
-	IsOFZ                 bool      `json:"is_ofz"`
-	WeakCredit            bool      `json:"weak_credit"`
-	Lots                  int64     `json:"lots"`
-	CurrentValueKopecks   int64     `json:"current_value_kopecks"`
-	FutureReceiptsKopecks int64     `json:"future_receipts_kopecks"`
-	HorizonExitKopecks    int64     `json:"horizon_exit_kopecks"`
-	ExitSourceRef         string    `json:"exit_source_ref,omitempty"`
-	PrincipalRiskKopecks  int64     `json:"principal_risk_kopecks"`
-	DV01KopecksPerBP      int64     `json:"dv01_kopecks_per_bp"`
-	ExitDV01KopecksPerBP  int64     `json:"exit_dv01_kopecks_per_bp"`
-	DurationBPSYears      int64     `json:"duration_bps_years"`
-	BaseLiquidationDays   int64     `json:"base_liquidation_days"`
-	BaseParticipationBPS  int64     `json:"base_participation_bps"`
-	LiquidityAsOf         time.Time `json:"liquidity_as_of"`
-	LiquiditySourceRef    string    `json:"liquidity_source_ref"`
-	Maturity              time.Time `json:"maturity"`
-	SourceRefs            []string  `json:"source_refs"`
+	InstrumentRef            string         `json:"instrument_ref"`
+	IssuerRef                string         `json:"issuer_ref"`
+	GroupRef                 string         `json:"group_ref"`
+	Sector                   string         `json:"sector"`
+	Currency                 string         `json:"currency"`
+	FXSourceRef              string         `json:"fx_source_ref,omitempty"`
+	IsOFZ                    bool           `json:"is_ofz"`
+	WeakCredit               bool           `json:"weak_credit"`
+	Lots                     int64          `json:"lots"`
+	CurrentValueKopecks      int64          `json:"current_value_kopecks"`
+	FutureReceiptsKopecks    int64          `json:"future_receipts_kopecks"`
+	HorizonExitKopecks       int64          `json:"horizon_exit_kopecks"`
+	ExitSourceRef            string         `json:"exit_source_ref,omitempty"`
+	PrincipalRiskKopecks     int64          `json:"principal_risk_kopecks"`
+	DV01KopecksPerBP         int64          `json:"dv01_kopecks_per_bp"`
+	ExitDV01KopecksPerBP     int64          `json:"exit_dv01_kopecks_per_bp"`
+	DurationBPSYears         int64          `json:"duration_bps_years"`
+	BaseLiquidationDays      int64          `json:"base_liquidation_days"`
+	BaseParticipationBPS     int64          `json:"base_participation_bps"`
+	LiquidityAsOf            time.Time      `json:"liquidity_as_of"`
+	LiquiditySourceRef       string         `json:"liquidity_source_ref"`
+	Maturity                 time.Time      `json:"maturity"`
+	SourceRefs               []string       `json:"source_refs"`
+	DatedReceipts            []DatedReceipt `json:"dated_receipts,omitempty"`
+	DatedProjectionSHA256    string         `json:"dated_projection_sha256,omitempty"`
+	ResidualPrincipalKopecks int64          `json:"residual_principal_kopecks,omitempty"`
+	ExitStressKopecks        int64          `json:"exit_stress_kopecks,omitempty"`
+}
+
+type DatedReceipt struct {
+	ID            string    `json:"id"`
+	PaymentDate   time.Time `json:"payment_date"`
+	Component     string    `json:"component"`
+	AmountKopecks int64     `json:"amount_kopecks"`
 }
 
 type Portfolio struct {
@@ -104,6 +117,19 @@ func DefaultShocks(defaultGroup string) []Shock {
 }
 
 func Evaluate(p Portfolio) (Result, error) {
+	return evaluate(p, nil)
+}
+
+// EvaluateDated requires source-validated projections, not caller-supplied aggregate labels.
+func EvaluateDated(p Portfolio, proofs map[string]dated.Verified) (Result, error) {
+	if proofs == nil || !p.Synthetic {
+		return Result{}, errors.New("synthetic dated proofs required")
+	}
+	return evaluate(p, proofs)
+}
+
+func evaluate(p Portfolio, proofs map[string]dated.Verified) (Result, error) {
+	datedMode := proofs != nil
 	if p.AsOf.IsZero() || p.Horizon.IsZero() || !p.Horizon.After(p.AsOf) || p.VerifiedNAVKopecks <= 0 || p.CashKopecks < 0 || p.MaxExitDays <= 0 || p.MaxLiquidityAgeDays <= 0 || p.MaxLiquidityAgeDays > 365 || p.MaxParticipationBPS <= 0 || p.MaxParticipationBPS > 10000 {
 		return Result{}, errors.New("invalid portfolio dates, NAV, or cash")
 	}
@@ -112,7 +138,7 @@ func Evaluate(p Portfolio) (Result, error) {
 	groupValue := map[string]*big.Int{}
 	seen := map[string]bool{}
 	for _, position := range p.Positions {
-		if err := validatePosition(position, p); err != nil {
+		if err := validatePosition(position, p, proofs); err != nil {
 			return Result{}, err
 		}
 		if seen[position.InstrumentRef] {
@@ -143,8 +169,12 @@ func Evaluate(p Portfolio) (Result, error) {
 		}
 	}
 	r := Result{EngineVersion: EngineVersion, AsOf: p.AsOf.UTC(), Horizon: p.Horizon.UTC(), Synthetic: p.Synthetic, NAVKopecks: p.VerifiedNAVKopecks, BaseTerminalGrossKopecks: base.Int64(), ValueConvention: "gross contractual receipts and sourced horizon exit mark; excludes fees, taxes, accrued-interest adjustment, slippage, and reinvestment", LargestCorporateGroup: largest, Outcomes: []Outcome{}, Sensitivity: []Outcome{}, Caveat: "Modeled deterministic stress, not a realized-loss guarantee; rates, spreads, liquidity, default and FX can be worse than these assumptions."}
+	if datedMode {
+		r.EngineVersion = "m5d-dated-scenario-v1"
+		r.ValueConvention = "source-pinned dated buyer receipts through Moscow horizon plus hypothetical residual exit; excludes provisional taxes, fees and slippage until optimizer netting"
+	}
 	for _, shock := range DefaultShocks(largest) {
-		outcome, err := apply(p, shock)
+		outcome, err := applyMode(p, shock, datedMode)
 		if err != nil {
 			return Result{}, err
 		}
@@ -163,7 +193,7 @@ func Evaluate(p Portfolio) (Result, error) {
 		shock.RecoveryBPS = tc.recovery
 		shock.RecoveryAfterHorizon = tc.delayed
 		shock.LiquidityHaircutBPS = tc.haircut
-		outcome, err := apply(p, shock)
+		outcome, err := applyMode(p, shock, datedMode)
 		if err != nil {
 			return Result{}, err
 		}
@@ -180,26 +210,80 @@ func downside(base, stressed int64) int64 {
 	return base - stressed
 }
 
-func validatePosition(x Position, p Portfolio) error {
+func scaledEquals(unit, lots, observed int64) bool {
+	x := new(big.Int).Mul(big.NewInt(unit), big.NewInt(lots))
+	return x.IsInt64() && x.Int64() == observed
+}
+
+func validatePosition(x Position, p Portfolio, proofs map[string]dated.Verified) error {
 	if x.InstrumentRef == "" || x.GroupRef == "" || x.Currency == "" || x.Lots <= 0 || x.CurrentValueKopecks <= 0 || x.FutureReceiptsKopecks < 0 || x.HorizonExitKopecks < 0 || x.PrincipalRiskKopecks < 0 || x.DV01KopecksPerBP < 0 || x.ExitDV01KopecksPerBP < 0 || x.DurationBPSYears < 0 || x.BaseLiquidationDays <= 0 || x.BaseParticipationBPS <= 0 || x.BaseParticipationBPS > p.MaxParticipationBPS || x.LiquiditySourceRef == "" || x.LiquidityAsOf.IsZero() || x.LiquidityAsOf.After(p.AsOf) || p.AsOf.Sub(x.LiquidityAsOf) > time.Duration(p.MaxLiquidityAgeDays)*24*time.Hour || x.Maturity.IsZero() || len(x.SourceRefs) == 0 {
 		return errors.New("incomplete scenario position")
 	}
 	if x.Currency != "RUB" && x.FXSourceRef == "" {
 		return errors.New("non-RUB position lacks conversion provenance")
 	}
-	if x.Maturity.After(p.Horizon) && (x.HorizonExitKopecks <= 0 || x.ExitSourceRef == "") {
-		return errors.New("post-horizon exit unpriced")
-	}
-	if x.Maturity.After(p.Horizon) && x.FutureReceiptsKopecks != 0 {
-		return errors.New("post-horizon receipts require dated pre-horizon cash flows")
-	}
-	if !x.Maturity.After(p.Horizon) && x.HorizonExitKopecks != 0 {
-		return errors.New("matured instrument has fictitious horizon exit")
+	if proofs != nil {
+		proof, ok := proofs[x.InstrumentRef]
+		if !ok {
+			return errors.New("dated position has no verified source proof")
+		}
+		projection, err := proof.Projection()
+		if err != nil || projection.InstrumentRef != x.InstrumentRef || projection.ResultSHA256 != x.DatedProjectionSHA256 || projection.State != "PRICED_HYPOTHETICAL" || !projection.AsOf.Equal(p.AsOf) || !projection.Horizon.Equal(p.Horizon) || !projection.MaturityDate.Equal(x.Maturity) || projection.ExitSourceRef != x.ExitSourceRef {
+			return errors.New("dated position proof mismatch")
+		}
+		if x.Lots <= 0 || !scaledEquals(projection.ReceiptsKopecks, x.Lots, x.FutureReceiptsKopecks) || !scaledEquals(projection.PrincipalRiskKopecks, x.Lots, x.PrincipalRiskKopecks) || !scaledEquals(projection.ResidualPrincipalKopecks, x.Lots, x.ResidualPrincipalKopecks) || !scaledEquals(projection.ExitGrossKopecks, x.Lots, x.HorizonExitKopecks) || !scaledEquals(projection.ExitStressKopecks, x.Lots, x.ExitStressKopecks) || !scaledEquals(projection.BaseLiquidationDays, x.Lots, x.BaseLiquidationDays) || !scaledEquals(projection.DV01KopecksPerBP, x.Lots, x.DV01KopecksPerBP) || !scaledEquals(projection.ExitDV01KopecksPerBP, x.Lots, x.ExitDV01KopecksPerBP) || x.DurationBPSYears != projection.DurationBPSYears || x.BaseParticipationBPS != projection.BaseParticipationBPS || x.LiquiditySourceRef != projection.LiquiditySourceRef || !x.LiquidityAsOf.Equal(projection.LiquidityAsOf) || len(x.DatedReceipts) != len(projection.Receivable) {
+			return errors.New("dated position economics differ from proof")
+		}
+		for i, f := range projection.Receivable {
+			actual := x.DatedReceipts[i]
+			if actual.ID != f.ID || actual.Component != f.Component || !actual.PaymentDate.Equal(f.PaymentDate) || !scaledEquals(f.AmountKopecks, x.Lots, actual.AmountKopecks) {
+				return errors.New("dated component differs from proof")
+			}
+		}
+		if x.Currency != "RUB" || x.DatedReceipts == nil || x.DatedProjectionSHA256 == "" || x.ResidualPrincipalKopecks < 0 || x.ExitStressKopecks < 0 {
+			return errors.New("validated dated RUB projection required")
+		}
+		total := big.NewInt(0)
+		seen := map[string]bool{}
+		moscow, err := time.LoadLocation("Europe/Moscow")
+		if err != nil {
+			return err
+		}
+		marketAsOf := p.AsOf.In(moscow)
+		trade := time.Date(marketAsOf.Year(), marketAsOf.Month(), marketAsOf.Day(), 0, 0, 0, 0, time.UTC)
+		for _, f := range x.DatedReceipts {
+			if f.ID == "" || seen[f.ID] || f.AmountKopecks < 0 || !f.PaymentDate.After(trade) || f.PaymentDate.After(p.Horizon) || (f.Component != "COUPON" && f.Component != "PRINCIPAL" && f.Component != "OFFER_REDEMPTION") {
+				return errors.New("invalid dated receipt")
+			}
+			seen[f.ID] = true
+			total.Add(total, big.NewInt(f.AmountKopecks))
+		}
+		if !total.IsInt64() || total.Int64() != x.FutureReceiptsKopecks {
+			return errors.New("dated receipts do not reconcile to scenario aggregate")
+		}
+		if x.ResidualPrincipalKopecks > 0 && (x.HorizonExitKopecks <= 0 || x.ExitStressKopecks <= 0 || x.ExitStressKopecks > x.HorizonExitKopecks || x.ExitSourceRef == "") {
+			return errors.New("residual principal horizon exit unpriced")
+		}
+		if x.ResidualPrincipalKopecks == 0 && (x.HorizonExitKopecks != 0 || x.ExitStressKopecks != 0) {
+			return errors.New("fully redeemed bond has fictitious horizon exit")
+		}
+	} else {
+		if x.Maturity.After(p.Horizon) && (x.HorizonExitKopecks <= 0 || x.ExitSourceRef == "") {
+			return errors.New("post-horizon exit unpriced")
+		}
+		if x.Maturity.After(p.Horizon) && x.FutureReceiptsKopecks != 0 {
+			return errors.New("post-horizon receipts require dated pre-horizon cash flows")
+		}
+		if !x.Maturity.After(p.Horizon) && x.HorizonExitKopecks != 0 {
+			return errors.New("matured instrument has fictitious horizon exit")
+		}
 	}
 	return nil
 }
 
-func apply(p Portfolio, shock Shock) (Outcome, error) {
+func apply(p Portfolio, shock Shock) (Outcome, error) { return applyMode(p, shock, false) }
+
+func applyMode(p Portfolio, shock Shock, dated bool) (Outcome, error) {
 	if shock.Code == "" || shock.RecoveryBPS < 0 || shock.RecoveryBPS > 10000 || shock.FXDownBPS < 0 || shock.FXDownBPS > 10000 || shock.LiquidityHaircutBPS < 0 || shock.LiquidityHaircutBPS > 10000 || shock.LiquidityTurnoverBPS < 0 || shock.LiquidityTurnoverBPS > 10000 {
 		return Outcome{}, errors.New("invalid stress assumptions")
 	}
@@ -245,12 +329,16 @@ func apply(p Portfolio, shock Shock) (Outcome, error) {
 			marked.SetInt64(0)
 		}
 		interim.Add(interim, marked)
-		future := new(big.Int).Add(big.NewInt(x.FutureReceiptsKopecks), big.NewInt(x.HorizonExitKopecks))
+		exit := big.NewInt(x.HorizonExitKopecks)
 		if x.HorizonExitKopecks > 0 {
 			exitLoss := new(big.Int).Mul(big.NewInt(x.ExitDV01KopecksPerBP), big.NewInt(rate+spread))
 			exitLoss.Add(exitLoss, ceilBPS(x.HorizonExitKopecks, shock.LiquidityHaircutBPS))
-			future.Sub(future, exitLoss)
+			exit.Sub(exit, exitLoss)
+			if dated && exit.Cmp(big.NewInt(x.ExitStressKopecks)) > 0 {
+				exit.SetInt64(x.ExitStressKopecks)
+			}
 		}
+		future := new(big.Int).Add(big.NewInt(x.FutureReceiptsKopecks), exit)
 		if x.Currency != "RUB" {
 			whole := new(big.Int).Add(big.NewInt(x.FutureReceiptsKopecks), big.NewInt(x.HorizonExitKopecks))
 			fxLoss := new(big.Int).Mul(whole, big.NewInt(shock.FXDownBPS))

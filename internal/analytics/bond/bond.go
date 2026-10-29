@@ -136,6 +136,8 @@ func (c Calendar) businessDay(t time.Time) (bool, error) {
 	return open, nil
 }
 
+func (c Calendar) IsBusinessDay(t time.Time) (bool, error) { return c.businessDay(t) }
+
 func (c Calendar) adjust(t time.Time, convention BusinessDayConvention) (time.Time, error) {
 	if convention == Unadjusted {
 		return date(t), nil
@@ -169,6 +171,11 @@ func (c Calendar) adjust(t time.Time, convention BusinessDayConvention) (time.Ti
 		return find(-1)
 	}
 	return d, nil
+}
+
+// AdjustForProjection exposes the same dated-payment convention to horizon models.
+func (c Calendar) AdjustForProjection(t time.Time, convention BusinessDayConvention) (time.Time, error) {
+	return c.adjust(t, convention)
 }
 
 func (c Calendar) SettlementDate(tradeDate time.Time, lag int) (time.Time, error) {
@@ -476,8 +483,35 @@ func couponEntitled(t Terms, flow CashFlow, settlement time.Time) (bool, error) 
 	return settlement.Before(ex), nil
 }
 
-func Analyze(t Terms, quote Quote, settlement time.Time) (Analysis, error) {
+// BuyerFlows keeps contractual dates for audit while excluding coupons the buyer cannot receive.
+func BuyerFlows(t Terms, settlement time.Time) ([]CashFlow, []CashFlow, []string, error) {
 	flows, err := CashFlows(t)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !validDate(settlement) {
+		return nil, nil, nil, errors.New("settlement date required")
+	}
+	buyer := make([]CashFlow, 0, len(flows))
+	excluded := []string{}
+	for _, f := range flows {
+		entitled, err := couponEntitled(t, f, settlement)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if !entitled {
+			excluded = append(excluded, f.ID)
+			continue
+		}
+		if f.PaymentDate.After(settlement) {
+			buyer = append(buyer, f)
+		}
+	}
+	return flows, buyer, excluded, nil
+}
+
+func Analyze(t Terms, quote Quote, settlement time.Time) (Analysis, error) {
+	flows, buyerFlows, excluded, err := BuyerFlows(t, settlement)
 	if err != nil {
 		return Analysis{}, err
 	}
@@ -491,7 +525,7 @@ func Analyze(t Terms, quote Quote, settlement time.Time) (Analysis, error) {
 	if err != nil {
 		return Analysis{}, err
 	}
-	a := Analysis{InstrumentRef: t.InstrumentRef, TermsVersion: t.Version, CalendarVersion: t.Calendar.Version, SettlementDate: settlement, Quote: quote, YieldMethod: "annual effective ACT/365 discounted cash flows; may differ from exchange display", AccruedKopecks: accrued, CashFlows: flows}
+	a := Analysis{InstrumentRef: t.InstrumentRef, TermsVersion: t.Version, CalendarVersion: t.Calendar.Version, SettlementDate: settlement, Quote: quote, YieldMethod: "annual effective ACT/365 discounted cash flows; may differ from exchange display", AccruedKopecks: accrued, CashFlows: flows, BuyerCashFlows: buyerFlows, ExcludedFromBuyer: excluded}
 	if quote.Convention == "CLEAN" {
 		a.CleanKopecks = quote.PriceKopecks
 		if accrued > math.MaxInt64-a.CleanKopecks {
@@ -505,23 +539,6 @@ func Analyze(t Terms, quote Quote, settlement time.Time) (Analysis, error) {
 	if a.CleanKopecks <= 0 || a.DirtyKopecks <= 0 {
 		return Analysis{}, errors.New("non-positive clean or dirty price")
 	}
-	buyerFlows := make([]CashFlow, 0, len(flows))
-	for _, f := range flows {
-		entitled, err := couponEntitled(t, f, settlement)
-		if err != nil {
-			return Analysis{}, err
-		}
-		if !entitled {
-			a.ExcludedFromBuyer = append(a.ExcludedFromBuyer, f.ID)
-			continue
-		}
-		buyerFlows = append(buyerFlows, f)
-	}
-	for _, f := range buyerFlows {
-		if f.PaymentDate.After(settlement) {
-			a.BuyerCashFlows = append(a.BuyerCashFlows, f)
-		}
-	}
 	a.YTM = Yield(buyerFlows, settlement, a.DirtyKopecks)
 	a.YTW = a.YTM
 	for _, offer := range t.Offers {
@@ -530,6 +547,11 @@ func Analyze(t Terms, quote Quote, settlement time.Time) (Analysis, error) {
 		}
 		var scenario []CashFlow
 		var principalPaid int64
+		for _, f := range flows {
+			if f.Component == "PRINCIPAL" && !f.ContractDate.After(settlement) {
+				principalPaid += f.AmountKopecks
+			}
+		}
 		for _, f := range buyerFlows {
 			if f.ContractDate.After(offer.Date) {
 				continue
