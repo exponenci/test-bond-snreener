@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	Mode                  string `json:"mode"`
+	IngestionBackend      string `json:"ingestion_backend,omitempty"`
 	ListenAddress         string `json:"listen_address"`
 	StatePath             string `json:"state_path"`
 	DailyTime             string `json:"daily_time"`
@@ -50,6 +51,9 @@ func Load(path string) (Config, error) {
 func (c Config) Validate() error {
 	if c.Mode != "mock" {
 		return errors.New("only mock mode is supported until provider and storage validation")
+	}
+	if c.IngestionBackend != "" && c.IngestionBackend != "file" && c.IngestionBackend != "postgres" {
+		return errors.New("ingestion_backend must be file or postgres")
 	}
 	if strings.TrimSpace(c.ListenAddress) == "" || strings.TrimSpace(c.StatePath) == "" {
 		return errors.New("listen_address and state_path are required")

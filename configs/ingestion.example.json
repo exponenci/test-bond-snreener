@@ -1,0 +1,14 @@
+{
+  "mode": "mock",
+  "ingestion_backend": "postgres",
+  "listen_address": "127.0.0.1:8080",
+  "state_path": "./var/status.json",
+  "daily_time": "07:00",
+  "market_timezone": "Europe/Moscow",
+  "decision_horizon": "2027-12-31",
+  "commission_bps": 4,
+  "estimated_income_tax_bps": 1500,
+  "stress_loss_budget_bps": 500,
+  "initial_budget_kopecks": 30000000,
+  "planned_budget_kopecks": 150000000
+}

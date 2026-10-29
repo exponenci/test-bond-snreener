@@ -83,6 +83,8 @@ The original requirements are retained in [draft.md](draft.md), and later sugges
 
 The M0 command and browser scaffold runs with labeled synthetic data. It does not connect to a broker, calculate a real bond recommendation, or prove provider coverage. Live capabilities remain in the [verification register](docs/provider-capabilities.md). No credentials are required for the scaffold; tokens and historical reports will be supplied later.
 
+M1 adds optional PostgreSQL-backed synthetic capture with immutable raw pages, point-in-time canonical facts, replay, and all-account cycle status. See [M1 ingestion and local operation](docs/m1-ingestion.md). Capture completeness does not imply a reconciled or decision-ready portfolio; recommendations remain disabled.
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

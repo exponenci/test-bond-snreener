@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,8 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
+	"github.com/sigaziev/bond-screener/internal/connectors"
+	"github.com/sigaziev/bond-screener/internal/ingest"
+	"github.com/sigaziev/bond-screener/internal/store"
 	"github.com/sigaziev/bond-screener/internal/web"
 )
 
@@ -28,7 +33,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <run|serve|status> [-config path] [-json]")
+		return errors.New("usage: bondctl <run|serve|status|capture-status|capture-resume|capture-replay> [-config path] [-json]")
 	}
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -43,9 +48,20 @@ func run(args []string, logger *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var db *sql.DB
+	var runner ingest.Runner
+	collector := app.Collector(app.MockCollector{})
+	if cfg.IngestionBackend == "postgres" {
+		db, runner, err = openCapture(ctx, cfg, logger)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		collector = ingest.Collector{Runner: runner}
+	}
 	switch command {
 	case "run":
-		status, err := app.NewService(cfg, app.MockCollector{}, logger).Run(ctx, time.Now())
+		status, err := app.NewService(cfg, collector, logger).Run(ctx, time.Now())
 		if err != nil {
 			return err
 		}
@@ -57,10 +73,77 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		return printStatus(status, *jsonOutput)
 	case "serve":
-		return serve(ctx, cfg, logger)
+		return serve(ctx, cfg, collector, db, logger)
+	case "capture-status":
+		if db == nil {
+			return errors.New("capture-status requires ingestion_backend=postgres")
+		}
+		capture, err := store.New(db).LatestStatus(ctx)
+		if err != nil {
+			return errors.New("capture status unavailable")
+		}
+		return printCapture(capture, *jsonOutput)
+	case "capture-resume":
+		if db == nil {
+			return errors.New("capture-resume requires ingestion_backend=postgres")
+		}
+		capture, err := store.New(db).LatestStatus(ctx)
+		if err != nil || capture.Latest.State != "BUILDING" {
+			return errors.New("no interrupted capture to resume")
+		}
+		result, err := runner.Run(ctx, capture.Latest.RunID, capture.Latest.AsOf)
+		if err != nil {
+			return errors.New("capture resume failed; inspect capture status")
+		}
+		return printCapture(result, *jsonOutput)
+	case "capture-replay":
+		if db == nil {
+			return errors.New("capture-replay requires ingestion_backend=postgres")
+		}
+		capture, err := store.New(db).LatestStatus(ctx)
+		if err != nil || capture.LastComplete == nil {
+			return errors.New("no completed capture to replay")
+		}
+		if err := runner.ValidateReplay(ctx, capture.LastComplete.RunID); err != nil {
+			return errors.New("capture replay mismatch")
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Replay verified: %s\n", capture.LastComplete.RunID)
+		return err
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+func openCapture(ctx context.Context, cfg config.Config, logger *slog.Logger) (*sql.DB, ingest.Runner, error) {
+	dsn := os.Getenv("BOND_SCREENER_DB_DSN")
+	if dsn == "" {
+		return nil, ingest.Runner{}, errors.New("BOND_SCREENER_DB_DSN is required for PostgreSQL capture")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return nil, ingest.Runner{}, errors.New("PostgreSQL initialization failed")
+	}
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, ingest.Runner{}, errors.New("PostgreSQL connection failed")
+	}
+	runner := ingest.Runner{
+		Client: &connectors.LimitedClient{Client: connectors.NewSyntheticClient(), Policy: connectors.RetryPolicy{Attempts: 3, Timeout: 10 * time.Second, MinInterval: 20 * time.Millisecond, Backoff: 100 * time.Millisecond}},
+		Store:  store.New(db), Logger: logger, SafeConfig: cfg,
+	}
+	return db, runner, nil
+}
+
+func printCapture(capture store.CycleStatus, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(capture)
+	}
+	last := "none"
+	if capture.LastComplete != nil {
+		last = capture.LastComplete.RunID
+	}
+	_, err := fmt.Fprintf(os.Stdout, "Latest capture: %s (%s)\nSources: %d/%d\nLast complete: %s\nLast complete stale (>24h): %t\nDecision ready: no\n", capture.Latest.RunID, capture.Latest.State, capture.CompleteSourceCount, capture.SourceCount, last, capture.LastCompleteStale)
+	return err
 }
 
 func printStatus(status app.Status, asJSON bool) error {
@@ -77,13 +160,17 @@ func printStatus(status app.Status, asJSON bool) error {
 	return err
 }
 
-func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	service := app.NewService(cfg, app.MockCollector{}, logger)
+func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *sql.DB, logger *slog.Logger) error {
+	service := app.NewService(cfg, collector, logger)
 	if _, err := service.Run(ctx, time.Now()); err != nil {
 		return err
 	}
 	go schedule(ctx, cfg, service, logger)
-	server := &http.Server{Addr: cfg.ListenAddress, Handler: web.Server{StatePath: cfg.StatePath, Logger: logger}.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	webServer := web.Server{StatePath: cfg.StatePath, Logger: logger}
+	if db != nil {
+		webServer.CaptureStatus = store.New(db).LatestStatus
+	}
+	server := &http.Server{Addr: cfg.ListenAddress, Handler: webServer.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

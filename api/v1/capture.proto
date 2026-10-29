@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+message CaptureCycle {
+  string run_id = 1;
+  string as_of_utc = 2;
+  string completed_at_utc = 3;
+  string state = 4;
+  string mode = 5;
+  string failure_code = 6;
+  bool decision_ready = 7;
+  bool recommendations_allowed = 8;
+}
+
+message CaptureStatus {
+  CaptureCycle latest = 1;
+  CaptureCycle last_complete = 2;
+  CaptureCycle latest_failure = 3;
+  int32 source_count = 4;
+  int32 complete_source_count = 5;
+  bool last_complete_stale = 6;
+}

@@ -4,6 +4,8 @@
 - Updated: 2026-10-28
 - Evidence available: synthetic fixtures and the prior source survey in [architecture options](architecture-options.md); no account token, live account read, five-bond mapping, or terms review in this milestone
 
+M1 adds durable synthetic two-account capture and replay. This exercises connector and storage behavior only; every live capability in the table remains unverified.
+
 This is a checklist for the M0 provider spike, not a claim that a source is complete or licensed for production. Record each probe's request shape, observation time, response checksum or redacted fixture, provider documentation version, and unresolved issue. Never place a token, account identifier, personal data, or unredacted sensitive response in this file.
 
 | Capability | Intended source | Current proof | Required live check and fallback |

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"html/template"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sigaziev/bond-screener/internal/app"
+	"github.com/sigaziev/bond-screener/internal/store"
 )
 
 var home = template.Must(template.New("home").Parse(`<!doctype html>
@@ -20,11 +22,13 @@ var home = template.Must(template.New("home").Parse(`<!doctype html>
 <h2>Sources</h2><ul>{{range .Status.Sources}}<li>{{.Name}}: {{.State}} — {{.Reason}}</li>{{end}}</ul>
 <h2>Data gaps</h2><ul>{{range .Status.DataGaps}}<li>{{.}}</li>{{end}}</ul>
 {{else}}<p class="notice">No completed run is available. Use <code>bondctl run</code> or inspect server logs.</p>{{end}}
-<p><a href="/api/status">Machine-readable status</a></p></body></html>`))
+{{if .CaptureAvailable}}<h2>Durable capture</h2><p>Latest: {{.Capture.Latest.State}} ({{.Capture.CompleteSourceCount}}/{{.Capture.SourceCount}} sources). Decision ready: no.</p>{{if .Capture.LastComplete}}<p>Last complete: <code>{{.Capture.LastComplete.RunID}}</code>; stale beyond 24 hours: {{.Capture.LastCompleteStale}}.</p>{{end}}{{end}}
+<p><a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
 
 type Server struct {
-	StatePath string
-	Logger    *slog.Logger
+	StatePath     string
+	Logger        *slog.Logger
+	CaptureStatus func(context.Context) (store.CycleStatus, error)
 }
 
 func (s Server) Handler() http.Handler {
@@ -47,14 +51,39 @@ func (s Server) Handler() http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(status)
 	})
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/capture", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if s.CaptureStatus == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": "UNAVAILABLE"})
+			return
+		}
+		capture, err := s.CaptureStatus(r.Context())
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": "UNAVAILABLE"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(capture)
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		status, err := app.LoadStatus(s.StatePath)
+		var capture store.CycleStatus
+		var captureAvailable bool
+		if s.CaptureStatus != nil {
+			var captureErr error
+			capture, captureErr = s.CaptureStatus(r.Context())
+			captureAvailable = captureErr == nil
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = home.Execute(w, struct {
-			Available bool
-			Status    app.Status
-		}{err == nil, status})
+			Available        bool
+			Status           app.Status
+			CaptureAvailable bool
+			Capture          store.CycleStatus
+		}{err == nil, status, captureAvailable, capture})
 	})
 	return http.TimeoutHandler(mux, 5*time.Second, "request timed out")
 }

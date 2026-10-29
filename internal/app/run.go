@@ -53,6 +53,7 @@ type RunInput struct {
 
 type RunConfig struct {
 	Mode                  string `json:"mode"`
+	IngestionBackend      string `json:"ingestion_backend"`
 	ListenAddress         string `json:"listen_address"`
 	StatePath             string `json:"state_path"`
 	DailyTime             string `json:"daily_time"`
@@ -73,7 +74,7 @@ type RunSource struct {
 
 func snapshotConfig(cfg config.Config) RunConfig {
 	return RunConfig{
-		Mode: cfg.Mode, ListenAddress: cfg.ListenAddress, StatePath: cfg.StatePath,
+		Mode: cfg.Mode, IngestionBackend: cfg.IngestionBackend, ListenAddress: cfg.ListenAddress, StatePath: cfg.StatePath,
 		DailyTime: cfg.DailyTime, MarketTimezone: cfg.MarketTimezone,
 		DecisionHorizon: cfg.DecisionHorizon, CommissionBPS: cfg.CommissionBPS,
 		EstimatedIncomeTaxBPS: cfg.EstimatedIncomeTaxBPS,
@@ -107,6 +108,14 @@ func (status *Status) captureInput(cfg config.Config, sources []Source) error {
 
 type Collector interface {
 	Collect(context.Context, time.Time) ([]Source, error)
+}
+
+type CycleCollector interface {
+	CollectCycle(context.Context, string, time.Time) ([]Source, error)
+}
+
+type VersionedCollector interface {
+	EngineVersion() string
 }
 
 type MockCollector struct{}
@@ -150,10 +159,18 @@ func (s *Service) Run(ctx context.Context, asOf time.Time) (Status, error) {
 		Mode: s.cfg.Mode, EngineVersion: EngineVersion, DecisionHorizon: s.cfg.DecisionHorizon,
 		RecommendationsAllowed: false,
 	}
+	if versioned, ok := s.collector.(VersionedCollector); ok {
+		status.EngineVersion = versioned.EngineVersion()
+	}
 	if err := status.captureInput(s.cfg, nil); err != nil {
 		return Status{}, err
 	}
-	sources, err := s.collector.Collect(ctx, asOf)
+	var sources []Source
+	if cycleCollector, ok := s.collector.(CycleCollector); ok {
+		sources, err = cycleCollector.CollectCycle(ctx, runID, asOf)
+	} else {
+		sources, err = s.collector.Collect(ctx, asOf)
+	}
 	if err != nil {
 		status.State = "FAILED"
 		status.CompletedAt = time.Now().UTC()
