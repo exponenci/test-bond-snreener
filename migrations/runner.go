@@ -17,7 +17,7 @@ import (
 //go:embed *.up.sql
 var scripts embed.FS
 
-const currentVersion = 7
+const currentVersion = 8
 
 type migration struct {
 	version int
@@ -120,7 +120,28 @@ func Ensure(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if count > 0 {
-		if err := verify(ctx, tx, files); err != nil {
+		if err := verify(ctx, tx, files); err == nil {
+			return tx.Commit()
+		}
+		// Only a fully attested v7 schema may move to v8; no retroactive stamping.
+		if err := verify(ctx, tx, files[:7]); err != nil {
+			return err
+		}
+		body, err := unwrapped(files[7].body)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, body); err != nil {
+			return fmt.Errorf("apply %s: %w", files[7].name, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO bond_migration_integrity (version,sha256) VALUES ($1,$2)`, files[7].version, files[7].hash); err != nil {
+			return err
+		}
+		fingerprint, err := catalogHash(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE bond_schema_integrity SET sha256=$1 WHERE singleton=true`, fingerprint); err != nil {
 			return err
 		}
 		return tx.Commit()

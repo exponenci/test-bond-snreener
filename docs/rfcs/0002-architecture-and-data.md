@@ -111,6 +111,10 @@ The offline M1b/c/d probes do not supply verified provider publication timestamp
 
 The accepted M7b six-stage synthetic package may be stored in PostgreSQL without changing its file v2 format or promoting any external account feed. A fresh-only ordered 0001–0007 migration runner records the checksum of each script and a catalog-shape fingerprint. Existing untracked schemas fail closed: later stamping cannot prove which historical SQL created them. These hashes detect accidental migration/schema drift, not adversarial tampering by a database writer. A PostgreSQL run pins both the requested `postgres` analytical configuration and the native `file` synthetic compute configuration; it never treats one as the other on replay. Capture/package/manifest bytes are immutable and published atomically with the last-complete pointer. A separate attempt row exposes failure without replacing the prior completion. See [M7c operation](../m7c-postgres-parity.md).
 
+## M7d synthetic report vault (2026-10-30)
+
+Migration 0008 adds a separate create-only encrypted artifact table for the *exact* compile-time synthetic M7b report/opening fixture. A fresh database applies 0001–0008; an existing M7c database upgrades only after verifying its attested v7 migration checksums and catalog fingerprint, then applies 0008 and the new fingerprint atomically. Unattested or drifted schemas remain blocked. This vault does not alter the frozen six-stage run package, which still contains the invented CSV bytes in plaintext; real reports remain disabled. Vault `archived_at` is later than parent `as_of`, and cannot establish decision-time availability. AES-256-GCM authenticated metadata binds identity, lineage and timestamps; a mock key is supplied out of band. A verified encrypted artifact may be reinserted only into a target with an independently verified parent archive. See [M7d operation](../m7d-encrypted-synthetic-report-vault.md).
+
 ## Acceptance criteria
 
 - Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.

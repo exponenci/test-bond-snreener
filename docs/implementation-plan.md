@@ -156,6 +156,8 @@ Exit criteria: predeclared risk and performance gates from RFC 0005 pass out of 
 
 M7c supplies a PostgreSQL-backed archive of the existing synthetic six-stage run with CLI/server/browser readback, fresh-only migration verification, atomic completion and cross-process nonoverlap. It does not pass M7's historical, live shadow, backup/restore, owner-data, or performance exit criteria. The native file v2 archive remains compatible; PG-native canonical ingestion is a later separately reviewed step. See [M7c operation](m7c-postgres-parity.md).
 
+M7d adds a separate synthetic-only encrypted report-fixture vault and a linked-artifact restore drill. Versioned migration 0008 accepts fresh schemas or a verified v7→v8 upgrade; untracked/drifted schemas fail closed. This does not encrypt the preexisting frozen M7b/M7c package, ingest real owner reports, prove full-database recovery, detect rollback of a valid old snapshot, or satisfy the M7 backup/retention/promotion exit criteria. Browser/API expose metadata only; CLI authenticated preview remains ABSTAIN. See [M7d operation](m7d-encrypted-synthetic-report-vault.md).
+
 ## M8: Optional human-approved execution
 
 Tasks:

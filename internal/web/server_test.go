@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,7 +16,36 @@ import (
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/ledger"
 	"github.com/sigaziev/bond-screener/internal/store"
+	"github.com/sigaziev/bond-screener/internal/workflow"
 )
+
+func TestVaultBrowserAndAPIExposeMetadataOnly(t *testing.T) {
+	server := Server{StatePath: filepath.Join(t.TempDir(), "status.json"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		VaultStatus: func(_ context.Context, artifactID string) (workflow.VaultMetadata, error) {
+			if artifactID != "m7d-run-1" {
+				return workflow.VaultMetadata{}, errors.New("corrupt or absent")
+			}
+			return workflow.VaultMetadata{Header: workflow.VaultHeader{ArtifactID: artifactID, ParentRunID: "run-1", KeyID: "mock-env-v1"}, State: "SEALED_METADATA_VERIFIED_CONTENT_UNOPENED"}, nil
+		}}
+	for _, path := range []string{"/report-vault?artifact_id=m7d-run-1", "/api/report-vault?artifact_id=m7d-run-1"} {
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		body := response.Body.String()
+		if response.Code != http.StatusOK || !strings.Contains(body, "SEALED_METADATA_VERIFIED_CONTENT_UNOPENED") || strings.Contains(body, "synthetic-account-a") || strings.Contains(body, "report-deposit-a") {
+			t.Fatalf("unsafe vault metadata route %s: %d %s", path, response.Code, body)
+		}
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/report-vault?artifact_id=m7d-corrupt", nil))
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "INTEGRITY_FAILED") {
+		t.Fatalf("corrupt API state: %d %s", response.Code, response.Body.String())
+	}
+	response = httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/report-vault?artifact_id=m7d-corrupt", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "metadata unavailable or integrity check failed") {
+		t.Fatalf("corrupt browser state: %d %s", response.Code, response.Body.String())
+	}
+}
 
 func TestStatusUnavailableAndMock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "status.json")

@@ -85,3 +85,85 @@ func TestNativeMigrationRejectsShapeDriftAndLegacy(t *testing.T) {
 		t.Fatal("schema trigger drift accepted")
 	}
 }
+
+func attestedV7(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	files, err := ordered()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, file := range files[:7] {
+		body, err := unwrapped(file.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, body); err != nil {
+			t.Fatalf("v7 %s: %v", file.name, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE bond_migration_integrity (version bigint PRIMARY KEY REFERENCES schema_migrations(version), sha256 char(64) NOT NULL); CREATE TABLE bond_schema_integrity (singleton boolean PRIMARY KEY CHECK (singleton), sha256 char(64) NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files[:7] {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO bond_migration_integrity VALUES ($1,$2)`, file.version, file.hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash, err := catalogHash(ctx, tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO bond_schema_integrity VALUES (true,$1)`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerifiedV7UpgradePreservesArchive(t *testing.T) {
+	ctx := context.Background()
+	db := isolatedDB(t)
+	attestedV7(t, db)
+	if _, err := db.ExecContext(ctx, `INSERT INTO synthetic_workflow_attempts (run_id,as_of,started_at,completed_at,state,requested_config_sha256,requested_config_bytes,compute_config_sha256,manifest_json) VALUES ('777',now(),now(),now(),'COMPLETE_SYNTHETIC',$1,'synthetic',$1,'synthetic')`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO synthetic_workflow_archives (run_id,manifest_bytes,package_bytes,capture_bytes,manifest_sha256,package_sha256,capture_sha256,is_synthetic) VALUES ('777','manifest','package','capture',$1,$1,$1,true)`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(ctx, db); err != nil {
+		t.Fatalf("verified upgrade: %v", err)
+	}
+	if err := Verify(ctx, db); err != nil {
+		t.Fatalf("v8 verify: %v", err)
+	}
+	var kept string
+	if err := db.QueryRowContext(ctx, `SELECT convert_from(manifest_bytes,'UTF8') FROM synthetic_workflow_archives WHERE run_id='777'`).Scan(&kept); err != nil || kept != "manifest" {
+		t.Fatalf("old archive changed: %q, %v", kept, err)
+	}
+	if err := Ensure(ctx, db); err != nil {
+		t.Fatalf("idempotent v8: %v", err)
+	}
+}
+
+func TestV7DriftCannotUpgrade(t *testing.T) {
+	ctx := context.Background()
+	db := isolatedDB(t)
+	attestedV7(t, db)
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER synthetic_workflow_archives_append_only ON synthetic_workflow_archives`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(ctx, db); err == nil {
+		t.Fatal("drifted v7 upgraded")
+	}
+	var v8 int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations WHERE version=8`).Scan(&v8); err != nil || v8 != 0 {
+		t.Fatalf("partial upgrade: %d, %v", v8, err)
+	}
+}

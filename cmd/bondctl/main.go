@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -44,7 +45,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if (command == "portfolio" || command == "bond" || command == "issuer") && len(args) > 1 {
@@ -63,6 +64,7 @@ func run(args []string, logger *slog.Logger) error {
 	researchSource := flags.String("source", "", "source label for manual retry plan")
 	statementFile := flags.String("statement-file", "", "synthetic operation CSV for one-time preview")
 	openingFile := flags.String("opening-file", "", "synthetic opening CSV for one-time preview")
+	backupFile := flags.String("backup-file", "", "encrypted synthetic report-vault export path; never a report CSV")
 	screenCSV := flags.Bool("csv", false, "export displayed screener rows as CSV")
 	sortBy := flags.String("sort", "score", "screener sort: score, isin, duration, maturity")
 	compare := flags.String("compare", "", "comma-separated ISINs to compare")
@@ -281,6 +283,85 @@ func run(args []string, logger *slog.Logger) error {
 		reader = offline.Reader
 	}
 	switch command {
+	case "report-vault-create", "report-vault-status", "report-vault-preview", "report-vault-export", "report-vault-restore-check":
+		if pg == nil || !*syntheticFixture {
+			return errors.New("report vault requires postgres mock backend and -synthetic-fixture; real report files are disabled")
+		}
+		if *statementFile != "" || *openingFile != "" {
+			return errors.New("report vault accepts no report file paths; only the exact synthetic fixture is allowed")
+		}
+		if command != "report-vault-create" && *runID != "" {
+			return errors.New("report vault command does not accept -run-id; use its artifact or encrypted backup selector")
+		}
+		var metadata workflow.VaultMetadata
+		switch command {
+		case "report-vault-create":
+			if *runID == "" || *backupFile != "" || *artifactID != "" {
+				return errors.New("report-vault-create requires only -run-id")
+			}
+			key, keyErr := mockVaultKey()
+			if keyErr != nil {
+				return keyErr
+			}
+			metadata, err = pg.CreateSyntheticVault(ctx, *runID, key)
+		case "report-vault-status":
+			if *artifactID == "" || *backupFile != "" {
+				return errors.New("report-vault-status requires -artifact-id")
+			}
+			metadata, err = pg.VaultStatus(ctx, *artifactID)
+		case "report-vault-preview":
+			if *artifactID == "" || *backupFile != "" {
+				return errors.New("report-vault-preview requires -artifact-id")
+			}
+			key, keyErr := mockVaultKey()
+			if keyErr != nil {
+				return keyErr
+			}
+			preview, previewErr := pg.PreviewSyntheticVault(ctx, *artifactID, key)
+			if previewErr != nil {
+				return previewErr
+			}
+			if *jsonOutput {
+				return json.NewEncoder(os.Stdout).Encode(preview)
+			}
+			_, err = fmt.Fprintf(os.Stdout, "Synthetic post-run vault preview: %s; reconciled %t; incidents %d; historical run input false; decision ABSTAIN.\n", preview.State, preview.Reconciled, preview.IncidentCount)
+			return err
+		case "report-vault-export":
+			if *artifactID == "" || *backupFile == "" {
+				return errors.New("report-vault-export requires -artifact-id and -backup-file")
+			}
+			var sealed []byte
+			sealed, err = pg.ExportEncryptedVault(ctx, *artifactID)
+			if err != nil {
+				return err
+			}
+			if err = writeEncryptedBackup(*backupFile, sealed); err != nil {
+				return err
+			}
+			metadata, err = pg.VaultStatus(ctx, *artifactID)
+		case "report-vault-restore-check":
+			if *backupFile == "" || *artifactID != "" {
+				return errors.New("report-vault-restore-check requires only -backup-file")
+			}
+			var sealed []byte
+			sealed, err = readEncryptedBackup(*backupFile)
+			if err != nil {
+				return err
+			}
+			key, keyErr := mockVaultKey()
+			if keyErr != nil {
+				return keyErr
+			}
+			metadata, err = pg.VerifyEncryptedExport(ctx, sealed, key)
+		}
+		if err != nil {
+			return err
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(metadata)
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Synthetic encrypted report vault: %s; artifact %s; parent %s; key ID %s; decision ABSTAIN. No report content displayed.\n", metadata.State, metadata.Header.ArtifactID, metadata.Header.ParentRunID, metadata.Header.KeyID)
+		return err
 	case "analysis-pause":
 		if cfg.IngestionBackend == "postgres" {
 			return errors.New("analysis-pause is available only for native mock file analysis")
@@ -753,6 +834,54 @@ func archiveReadbackError(err error) error {
 	return errors.New("pinned synthetic archive integrity failed or run unavailable")
 }
 
+func mockVaultKey() ([]byte, error) {
+	encoded := os.Getenv("BOND_MOCK_VAULT_KEY_HEX")
+	if len(encoded) != 64 {
+		return nil, errors.New("mock vault key unavailable: set a 32-byte hex environment secret")
+	}
+	key, err := hex.DecodeString(encoded)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("mock vault key unavailable: invalid environment secret")
+	}
+	return key, nil
+}
+
+func writeEncryptedBackup(path string, data []byte) error {
+	if path == "" || len(data) == 0 || len(data) > 100000 {
+		return errors.New("encrypted backup target or size invalid")
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("encrypted backup target must be new and writable")
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		_ = os.Remove(path)
+		return errors.New("encrypted backup write failed")
+	}
+	return nil
+}
+
+func readEncryptedBackup(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() <= 0 || info.Size() > 100000 {
+		return nil, errors.New("encrypted backup unavailable or unsafe")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("encrypted backup unavailable")
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 100001))
+	if err != nil || len(data) == 0 || len(data) > 100000 || int64(len(data)) != info.Size() {
+		return nil, errors.New("encrypted backup size or read mismatch")
+	}
+	return data, nil
+}
+
 func writeOptimizerDemo(out io.Writer, demo app.OptimizerDemo, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(demo)
@@ -1057,6 +1186,7 @@ func serve(ctx context.Context, cfg config.Config, collector app.Collector, db *
 	go schedule(ctx, cfg, runDaily, logger)
 	webServer := web.Server{StatePath: cfg.StatePath, AllowedHost: cfg.ListenAddress, Logger: logger}
 	if db != nil {
+		webServer.VaultStatus = pg.VaultStatus
 		webServer.AnalysisStatus = func() (workflow.Status, error) { return pg.Status(ctx) }
 		webServer.AnalysisRuns = func() ([]workflow.Manifest, error) { return pg.ListRuns(ctx) }
 		webServer.AnalysisRun = func(runID string) (workflow.RunArchive, error) { return pg.LoadRun(ctx, runID) }

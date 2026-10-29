@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -111,6 +113,65 @@ func TestPGCLIFullAnalysisDispatch(t *testing.T) {
 	}
 }
 
+func TestPGCLISyntheticVaultCommands(t *testing.T) {
+	_, path := pgCLIConfig(t)
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BOND_MOCK_VAULT_KEY_HEX", hex.EncodeToString(key))
+	var runManifest workflow.Manifest
+	if err := json.Unmarshal(runCaptured(t, "analyze", "-config", path, "-json"), &runManifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"report-vault-create", "-config", path, "-synthetic-fixture", "-run-id", runManifest.RunID, "-statement-file", "owner.csv"}, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+		t.Fatal("owner report path was silently accepted")
+	}
+	var metadata workflow.VaultMetadata
+	if err := json.Unmarshal(runCaptured(t, "report-vault-create", "-config", path, "-synthetic-fixture", "-run-id", runManifest.RunID, "-json"), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if metadata.DecisionReady || metadata.Header.HistoricalRunInput || metadata.Header.ParentRunID != runManifest.RunID {
+		t.Fatalf("unsafe CLI vault metadata: %+v", metadata)
+	}
+	artifactID := metadata.Header.ArtifactID
+	for _, command := range []string{"report-vault-status", "report-vault-preview", "report-vault-export", "report-vault-restore-check"} {
+		if err := run([]string{command, "-config", path, "-synthetic-fixture", "-run-id", runManifest.RunID, "-artifact-id", artifactID}, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+			t.Fatalf("%s silently accepted an ignored run selector", command)
+		}
+	}
+	status := runCaptured(t, "report-vault-status", "-config", path, "-synthetic-fixture", "-artifact-id", artifactID, "-json")
+	if !strings.Contains(string(status), "CONTENT_UNOPENED") {
+		t.Fatal("metadata status did not disclose unopened content")
+	}
+	preview := runCaptured(t, "report-vault-preview", "-config", path, "-synthetic-fixture", "-artifact-id", artifactID, "-json")
+	if !strings.Contains(string(preview), `"historical_replay":false`) || !strings.Contains(string(preview), "ABSTAIN") || strings.Contains(string(preview), "synthetic-account-a") {
+		t.Fatalf("unsafe CLI preview: %s", preview)
+	}
+	backup := filepath.Join(t.TempDir(), "sealed.json")
+	runCaptured(t, "report-vault-export", "-config", path, "-synthetic-fixture", "-artifact-id", artifactID, "-backup-file", backup)
+	info, err := os.Stat(backup)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("backup file mode: %v %v", info, err)
+	}
+	sealed, err := os.ReadFile(backup)
+	if err != nil || strings.Contains(string(sealed), "synthetic-account-a") || strings.Contains(string(sealed), "report-deposit-a") {
+		t.Fatal("backup contains plaintext or cannot be read")
+	}
+	checked := runCaptured(t, "report-vault-restore-check", "-config", path, "-synthetic-fixture", "-backup-file", backup, "-json")
+	if !strings.Contains(string(checked), "RESTORE_CHECK_AUTHENTICATED") {
+		t.Fatalf("restore check: %s", checked)
+	}
+	wrong := make([]byte, 32)
+	if _, err := rand.Read(wrong); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BOND_MOCK_VAULT_KEY_HEX", hex.EncodeToString(wrong))
+	if err := run([]string{"report-vault-restore-check", "-config", path, "-synthetic-fixture", "-backup-file", backup}, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+		t.Fatal("wrong-key CLI restore check accepted")
+	}
+}
+
 func TestPGServerOnDemandAndReadback(t *testing.T) {
 	cfg, _ := pgCLIConfig(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -146,7 +207,33 @@ func TestPGServerOnDemandAndReadback(t *testing.T) {
 	if first.LastComplete == nil {
 		t.Fatal("PG server did not publish startup run")
 	}
-	response, err := client.Get(base + "/")
+	vaultKey := make([]byte, 32)
+	if _, err := rand.Read(vaultKey); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := workflow.NewPG(db, cfg, nil).CreateSyntheticVault(ctx, first.LastComplete.RunID, vaultKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Get(base + "/api/report-vault?artifact_id=" + url.QueryEscape(vault.Header.ArtifactID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vaultJSON, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(vaultJSON), "CONTENT_UNOPENED") || strings.Contains(string(vaultJSON), "synthetic-account-a") {
+		t.Fatalf("PG vault metadata API: %d %s", response.StatusCode, vaultJSON)
+	}
+	response, err = client.Get(base + "/report-vault?artifact_id=" + url.QueryEscape(vault.Header.ArtifactID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vaultHTML, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(vaultHTML), "later encrypted copy") || !strings.Contains(string(vaultHTML), first.LastComplete.RunID) {
+		t.Fatalf("PG vault browser: %d %s", response.StatusCode, vaultHTML)
+	}
+	response, err = client.Get(base + "/")
 	if err != nil {
 		t.Fatal(err)
 	}

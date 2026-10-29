@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// Authenticated metadata for a later encrypted copy of an invented fixture.
+message SyntheticReportVaultHeader {
+  int32 schema_version = 1;
+  string artifact_id = 2;
+  string parent_run_id = 3;
+  string parent_result_sha256 = 4;
+  string parent_package_sha256 = 5;
+  string parent_capture_sha256 = 6;
+  string parent_as_of = 7;
+  string fixture_version = 8;
+  string source = 9;
+  string fixture_retrieved_at = 10;
+  string archived_at = 11;
+  string statement_sha256 = 12;
+  string opening_sha256 = 13;
+  int32 statement_bytes = 14;
+  int32 opening_bytes = 15;
+  string algorithm = 16;
+  string key_id = 17;
+  bool synthetic = 18;
+  bool historical_run_input = 19;
+}
+
+// The JSON API exposes the same nested header structure; no CSV is returned.
+message SyntheticReportVaultMetadata {
+  SyntheticReportVaultHeader header = 1;
+  string header_sha256 = 2;
+  string sealed_sha256 = 3;
+  string state = 4;
+  bool decision_ready = 5;
+}
+
+// A safe summary; decrypted CSV and account-level details are never returned.
+message SyntheticReportVaultPreview {
+  SyntheticReportVaultMetadata metadata = 1;
+  string state = 2;
+  bool reconciled = 3;
+  int32 incident_count = 4;
+  bool historical_replay = 5;
+  bool decision_ready = 6;
+}

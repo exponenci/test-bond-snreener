@@ -99,7 +99,16 @@ type Server struct {
 	AnalysisCompare   func(string, string) (workflow.RunComparison, error)
 	SyntheticDecision func(context.Context, string) (workflow.SyntheticDecision, error)
 	StartAnalysis     func() error
+	VaultStatus       func(context.Context, string) (workflow.VaultMetadata, error)
 }
+
+var vaultPage = template.Must(template.New("report-vault").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Synthetic report vault</title></head><body>
+<p><a href="/analysis">Full analysis</a></p><h1>Synthetic report vault</h1>
+<p>This is metadata for a later encrypted copy of an invented fixture. It was not historical run input, is not decision-ready, and cannot authorize recommendations or orders. No report content or key is available in the browser.</p>
+<form method="get"><label>Artifact ID <input name="artifact_id" value="{{.ArtifactID}}"></label><button type="submit">Inspect metadata</button></form>
+{{if .Unavailable}}<p>Vault metadata unavailable or integrity check failed. No fallback is used.</p>{{else if .Metadata}}
+<dl><dt>State</dt><dd>{{.Metadata.State}}</dd><dt>Parent synthetic run</dt><dd><code>{{.Metadata.Header.ParentRunID}}</code></dd><dt>Archived at (UTC)</dt><dd>{{.Metadata.Header.ArchivedAt.Format "2006-01-02 15:04:05"}}</dd><dt>Schema and key ID</dt><dd>{{.Metadata.Header.SchemaVersion}} / {{.Metadata.Header.KeyID}}</dd><dt>Header SHA-256</dt><dd><code>{{.Metadata.HeaderSHA256}}</code></dd><dt>Sealed SHA-256</dt><dd><code>{{.Metadata.SealedSHA256}}</code></dd></dl>
+<p>Content authentication has not been checked by this metadata view. The original frozen parent package, not this later copy, determines run lineage.</p>{{end}}</body></html>`))
 
 func (s Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -111,6 +120,44 @@ func (s Server) Handler() http.Handler {
 	s.registerSyntheticDecision(mux)
 	s.registerMemo(mux)
 	s.registerAnalysis(mux)
+	mux.HandleFunc("GET /api/report-vault", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		artifactID := r.URL.Query().Get("artifact_id")
+		if s.VaultStatus == nil || artifactID == "" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": "UNAVAILABLE"})
+			return
+		}
+		metadata, err := s.VaultStatus(r.Context(), artifactID)
+		if err != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": "UNAVAILABLE_OR_INTEGRITY_FAILED"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(metadata)
+	})
+	mux.HandleFunc("GET /report-vault", func(w http.ResponseWriter, r *http.Request) {
+		artifactID := r.URL.Query().Get("artifact_id")
+		var metadata *workflow.VaultMetadata
+		unavailable := false
+		if artifactID != "" {
+			if s.VaultStatus == nil {
+				unavailable = true
+			} else if value, err := s.VaultStatus(r.Context(), artifactID); err != nil {
+				unavailable = true
+			} else {
+				metadata = &value
+			}
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = vaultPage.Execute(w, struct {
+			ArtifactID  string
+			Metadata    *workflow.VaultMetadata
+			Unavailable bool
+		}{artifactID, metadata, unavailable})
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"alive":true}`))
