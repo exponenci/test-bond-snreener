@@ -192,6 +192,8 @@ M1h adds an in-memory, fake-transport capability envelope for `GetAccounts(ALL)`
 
 M1i adds a separate unactivated fake-transport `Bonds(BASE/ALL)` inventory contract: up to 32 MiB and 100,000 rows per full response, no invented pagination, strict duplicate-key/UID and subset validation, per-response retrieval/hash lineage and redacted count/ambiguity diagnostics. The ordinary 4 MiB path and one-bond aggregate guard remain unchanged. A parsed pair of responses is not proof of full provider/MOEX coverage or owner access; `COVERAGE_UNKNOWN` and decision abstention remain. Actual catalog size, source/default behavior, quota/rights and account eligibility need independent live verification before promotion. See [M1i operation](m1i-universe-contract.md).
 
+M7f adds a synthetic-only encrypted full-dedicated-PostgreSQL-database export and fresh-target restore drill using native `pg_dump -Fc`/`pg_restore`, bounded in-memory plaintext, AES-GCM manifest authentication, exact source/target scope checks, and post-restore migration, replay, last-complete and vault verification. It is library-only and loopback-only; it does not supply production key custody, real owner confidentiality, cluster-global backup, RPO/RTO or live shadow readiness. See [M7f operation](m7f-encrypted-backup-drill.md).
+
 Every milestone includes schema migrations, fixtures, metrics, structured/redacted logs, provenance, operator documentation, and failure-mode tests. Maintain an assumption register and architecture decision log. Benchmark before adding caches, services, streaming, or specialized databases.
 
 ## Explicitly deferred
