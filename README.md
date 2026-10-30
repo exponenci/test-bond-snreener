@@ -123,6 +123,8 @@ M1i adds an unactivated, mock-only full-body `Bonds(BASE/ALL)` inventory contrac
 
 M1j adds an unactivated, fake-transport historical-operations contract for an explicitly expected open/closed ordinary roster. It preserves bounded cursor pages and repeated mutable provider IDs privately, while deliberate summary access yields owner-scoped aggregate diagnostics. No broker-report/opening-balance reconciliation or complete owner-history claim follows; `COVERAGE_UNKNOWN` and `DecisionReady=false` remain. There is no owner CLI/browser route or persistence. See [M1j history contract](docs/m1j-history-contract.md).
 
+M1l adds a private fake-transport-only, same-process in-memory checkpoint/resume exercise for that history contract. It rechecks the roster after interruption, preserves raw-page hashes and retrieval-time correction visibility, and fails closed on partial, changed or stale fixture responses. This is neither durable owner-history capture nor an atomic provider snapshot; no owner-facing route or plaintext persistence is added. See [M1l guarded history sequence](docs/m1l-guarded-history-sequence.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh

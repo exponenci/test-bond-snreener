@@ -29,9 +29,10 @@ type TokenSource func(context.Context) (string, error)
 // ReadOnlyAdapter is a contract-checking read path, not an owner-data or order adapter.
 // The production origin is pinned; no browser/CLI path constructs this type.
 type ReadOnlyAdapter struct {
-	probe *Probe
-	auth  *bearerTransport
-	clock func() time.Time
+	probe           *Probe
+	auth            *bearerTransport
+	clock           func() time.Time
+	fixtureInjected bool
 }
 
 type bearerTransport struct {
@@ -131,14 +132,16 @@ func NewReadOnlyAdapter(token TokenSource, optIn bool) (*ReadOnlyAdapter, error)
 		return nil, ErrReadOnlyDisabled
 	}
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 1, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 5 * time.Second, ExpectContinueTimeout: time.Second}
-	return newReadOnlyAdapter(token, transport, time.Now), nil
+	a := newReadOnlyAdapter(token, transport, time.Now)
+	a.fixtureInjected = false
+	return a, nil
 }
 
 // Private injection is used only by fake-transport contract tests.
 func newReadOnlyAdapter(token TokenSource, next http.RoundTripper, clock func() time.Time) *ReadOnlyAdapter {
 	auth := &bearerTransport{next: next, token: token, clock: clock}
 	client := &http.Client{Timeout: 20 * time.Second, Transport: auth, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrReadOnlyDisabled }}
-	return &ReadOnlyAdapter{probe: &Probe{base: productionRESTOrigin, client: client, clock: clock}, auth: auth, clock: clock}
+	return &ReadOnlyAdapter{probe: &Probe{base: productionRESTOrigin, client: client, clock: clock}, auth: auth, clock: clock, fixtureInjected: true}
 }
 
 func sanitizedReadError(err error) error {
