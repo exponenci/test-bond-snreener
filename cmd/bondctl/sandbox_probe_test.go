@@ -25,6 +25,10 @@ func TestSandboxCommandRequiresExplicitOptIn(t *testing.T) {
 			t.Fatal("sandbox probe ran without exact opt-in")
 		}
 	}
+	var output bytes.Buffer
+	if err := runSandboxProbeWith(nil, &output, probe); err == nil || !strings.Contains(err.Error(), "OPT_IN_REQUIRED") {
+		t.Fatal("missing opt-in diagnostic")
+	}
 }
 
 func TestSandboxCommandUsesPrivateFileOnlyWithExplicitFlag(t *testing.T) {
@@ -66,12 +70,16 @@ func TestSandboxCredentialParserRejectsUnsafeFilesAndSyntax(t *testing.T) {
 	}
 	if _, err := sandboxTokenFromFile(symlink); !errors.Is(err, errSandboxProbe) {
 		t.Fatal("symlink accepted")
+	} else if !strings.Contains(err.Error(), "CREDENTIAL_FILE_UNAVAILABLE") {
+		t.Fatal("symlink diagnostic missing")
 	}
 	if err := os.Chmod(good, 0644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sandboxTokenFromFile(good); !errors.Is(err, errSandboxProbe) {
 		t.Fatal("world-readable secret accepted")
+	} else if !strings.Contains(err.Error(), "CREDENTIAL_FILE_UNSAFE") {
+		t.Fatal("unsafe file diagnostic missing")
 	}
 	if err := os.Chmod(good, 0600); err != nil {
 		t.Fatal(err)
@@ -98,6 +106,35 @@ func TestSandboxCredentialParserRejectsUnsafeFilesAndSyntax(t *testing.T) {
 		}
 		if token, err := sandboxTokenFromFile(good); !errors.Is(err, errSandboxProbe) || token != "" {
 			t.Fatal("unsafe credential file accepted")
+		}
+	}
+}
+
+func TestSandboxCommandSanitizesEveryFailureStage(t *testing.T) {
+	t.Setenv("SANDBOX_TINVEST_TOKEN", "mock-only-secret")
+	var output bytes.Buffer
+	cases := []struct {
+		args  []string
+		probe func(context.Context, string) (sandboxprobe.Result, error)
+		code  string
+	}{
+		{[]string{"-allow-network", "-env-file", "unused"}, nil, "CREDENTIAL_AMBIGUOUS"},
+		{[]string{"-allow-network"}, func(context.Context, string) (sandboxprobe.Result, error) {
+			return sandboxprobe.Result{}, errors.New("secret raw error")
+		}, "PROBE_UNAVAILABLE"},
+	}
+	for _, tc := range cases {
+		output.Reset()
+		probe := tc.probe
+		if probe == nil {
+			probe = func(context.Context, string) (sandboxprobe.Result, error) {
+				t.Fatal("unexpected provider request")
+				return sandboxprobe.Result{}, nil
+			}
+		}
+		err := runSandboxProbeWith(tc.args, &output, probe)
+		if !errors.Is(err, errSandboxProbe) || output.Len() != 0 || strings.Contains(err.Error(), "secret") || (tc.code != "" && !strings.Contains(err.Error(), tc.code)) {
+			t.Fatalf("unsafe command diagnostic: %v", err)
 		}
 	}
 }

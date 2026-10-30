@@ -2,9 +2,11 @@ package sandboxprobe
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -81,8 +83,54 @@ func TestSandboxProbeRedactsErrorsAndNeverFollowsRedirect(t *testing.T) {
 	result, err := run(context.Background(), secret, tripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("private-account " + secret)
 	}))
-	if !errors.Is(err, ErrProbe) || result.State != "" || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "private-account") {
+	if !errors.Is(err, ErrProbe) || failureCode(err) != "NETWORK_UNAVAILABLE" || result.State != "" || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "private-account") {
 		t.Fatal("transport failure leaked payload")
+	}
+}
+
+func TestSandboxProbeSanitizedTransportStages(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		code string
+	}{
+		{"dns", &net.DNSError{Err: "secret DNS detail"}, "NETWORK_DNS_UNAVAILABLE"},
+		{"tls", x509.UnknownAuthorityError{}, "NETWORK_TLS_UNAVAILABLE"},
+		{"connection", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("private address")}, "NETWORK_CONNECTION_UNAVAILABLE"},
+		{"timeout", context.DeadlineExceeded, "NETWORK_TIMEOUT"},
+		{"other", errors.New("private-account token"), "NETWORK_UNAVAILABLE"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := run(context.Background(), "mock-token", tripFunc(func(*http.Request) (*http.Response, error) {
+				return nil, tc.err
+			}))
+			if failureCode(err) != tc.code || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "secret") {
+				t.Fatalf("unsafe stage: %v", err)
+			}
+		})
+	}
+}
+
+type failingBody struct{ err error }
+
+func (body failingBody) Read([]byte) (int, error) { return 0, body.err }
+func (failingBody) Close() error                  { return nil }
+
+func TestSandboxProbeSanitizesResponseReadFailures(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{
+		{context.DeadlineExceeded, "NETWORK_TIMEOUT"},
+		{errors.New("private-account token"), "RESPONSE_UNSAFE"},
+	} {
+		_, err := run(context.Background(), "mock-token", tripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: failingBody{err: tc.err}}, nil
+		}))
+		if FailureCode(err) != tc.code || strings.Contains(err.Error(), "private") {
+			t.Fatalf("unsafe body-read diagnostic: %v", err)
+		}
 	}
 }
 
@@ -107,7 +155,7 @@ func TestSandboxProbeBoundsAndSchema(t *testing.T) {
 			result, err := run(context.Background(), "mock-token", tripFunc(func(*http.Request) (*http.Response, error) {
 				return reply(200, tc.body, nil), nil
 			}))
-			if (err != nil) != tc.wantError || result.State != tc.state || (tc.wantCount != nil && (result.AccountCount == nil || *result.AccountCount != *tc.wantCount)) {
+			if (err != nil) != tc.wantError || (tc.wantError && failureCode(err) != "RESPONSE_UNSAFE") || result.State != tc.state || (tc.wantCount != nil && (result.AccountCount == nil || *result.AccountCount != *tc.wantCount)) {
 				t.Fatalf("schema result: %+v %v", result, err)
 			}
 		})
@@ -122,6 +170,10 @@ func TestSandboxProbeBoundsAndSchema(t *testing.T) {
 			t.Fatal("invalid token reached transport")
 		}
 	}
+}
+
+func failureCode(err error) string {
+	return FailureCode(err)
 }
 
 func intPtr(v int) *int { return &v }

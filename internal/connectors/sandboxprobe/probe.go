@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,23 @@ const (
 )
 
 var ErrProbe = errors.New("sandbox read probe unavailable or response unsafe")
+
+// A failure carries only a fixed diagnostic code, never provider or transport text.
+type failure struct{ code string }
+
+func (f *failure) Error() string { return "sandbox probe " + f.code }
+func (f *failure) Unwrap() error { return ErrProbe }
+
+func fail(code string) error { return &failure{code: code} }
+
+// FailureCode returns an approved code or an empty string for unrelated errors.
+func FailureCode(err error) string {
+	var f *failure
+	if errors.As(err, &f) {
+		return f.code
+	}
+	return ""
+}
 
 // Result is a transient diagnostic, never an owner-account or decision snapshot.
 type Result struct {
@@ -50,14 +68,17 @@ func newTransport() *http.Transport {
 }
 
 func run(ctx context.Context, token string, transport http.RoundTripper) (Result, error) {
-	if ctx == nil || transport == nil || !validToken(token) {
-		return Result{}, ErrProbe
+	if ctx == nil || transport == nil {
+		return Result{}, fail("PROBE_UNAVAILABLE")
+	}
+	if !ValidToken(token) {
+		return Result{}, fail("CREDENTIAL_INVALID")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, methodURL, bytes.NewBufferString(`{"status":"ACCOUNT_STATUS_ALL"}`))
 	if err != nil {
-		return Result{}, ErrProbe
+		return Result{}, fail("PROBE_UNAVAILABLE")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
@@ -70,7 +91,7 @@ func run(ctx context.Context, token string, transport http.RoundTripper) (Result
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Result{}, ErrProbe
+		return Result{}, transportFailure(err)
 	}
 	defer resp.Body.Close()
 	result := Result{HTTPStatus: resp.StatusCode}
@@ -86,12 +107,18 @@ func run(ctx context.Context, token string, transport http.RoundTripper) (Result
 		return result, nil
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
-	if err != nil || len(body) > maxBodySize {
-		return Result{}, ErrProbe
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return Result{}, fail("NETWORK_TIMEOUT")
+		}
+		return Result{}, fail("RESPONSE_UNSAFE")
+	}
+	if len(body) > maxBodySize {
+		return Result{}, fail("RESPONSE_UNSAFE")
 	}
 	envelope, err := decodeEnvelope(body)
 	if err != nil {
-		return Result{}, ErrProbe
+		return Result{}, fail("RESPONSE_UNSAFE")
 	}
 	accountsRaw, ok := envelope["accounts"]
 	if !ok || bytes.Equal(bytes.TrimSpace(accountsRaw), []byte("null")) {
@@ -101,16 +128,16 @@ func run(ctx context.Context, token string, transport http.RoundTripper) (Result
 	result.AccountsFieldPresent = true
 	var accounts []json.RawMessage
 	if err := json.Unmarshal(accountsRaw, &accounts); err != nil || len(accounts) > maxAccounts || len(accountsRaw) == 0 || bytes.TrimSpace(accountsRaw)[0] != '[' {
-		return Result{}, ErrProbe
+		return Result{}, fail("RESPONSE_UNSAFE")
 	}
 	for _, raw := range accounts {
 		account, err := decodeEnvelope(raw)
 		if err != nil {
-			return Result{}, ErrProbe
+			return Result{}, fail("RESPONSE_UNSAFE")
 		}
 		var id string
 		if err := json.Unmarshal(account["id"], &id); err != nil || id == "" {
-			return Result{}, ErrProbe
+			return Result{}, fail("RESPONSE_UNSAFE")
 		}
 	}
 	count := len(accounts)
@@ -148,7 +175,30 @@ func decodeEnvelope(body []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-func validToken(token string) bool {
+func transportFailure(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fail("NETWORK_TIMEOUT")
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return fail("NETWORK_DNS_UNAVAILABLE")
+	}
+	var certificate *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var recordHeader tls.RecordHeaderError
+	if errors.As(err, &certificate) || errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &recordHeader) {
+		return fail("NETWORK_TLS_UNAVAILABLE")
+	}
+	var operation *net.OpError
+	if errors.As(err, &operation) {
+		return fail("NETWORK_CONNECTION_UNAVAILABLE")
+	}
+	return fail("NETWORK_UNAVAILABLE")
+}
+
+// ValidToken checks syntax without inspecting token claims or exposing its bytes.
+func ValidToken(token string) bool {
 	if token == "" || len(token) > 8192 || strings.ContainsAny(token, " \t\r\n") {
 		return false
 	}
