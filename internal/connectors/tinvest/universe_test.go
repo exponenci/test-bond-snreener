@@ -77,6 +77,77 @@ func TestUniverseLargeResponseAndRedaction(t *testing.T) {
 	}
 }
 
+func TestUniverseProjectionRetainsBoundedRawIntegrity(t *testing.T) {
+	now := time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
+	base := universeJSON([]map[string]string{{"uid": "synthetic-a", "figi": "SYNFIGI1", "isin": "RU000SYN0001"}})
+	all := universeJSON([]map[string]string{{"uid": "synthetic-a", "figi": "SYNFIGI1", "isin": "RU000SYN0001"}, {"uid": "synthetic-b", "figi": "SYNFIGI2", "isin": "RU000SYN0002"}})
+	a, calls := universeFake(base, all, func() time.Time { return now }, nil)
+	p, err := a.collectUniverseProjectionContract(context.Background())
+	if err != nil || !p.IntegrityOK() || *calls != 2 || len(p.Entries()) != 2 || p.Summary().DecisionReady {
+		t.Fatalf("unsafe fixture projection: %v", err)
+	}
+	entries := p.Entries()
+	entries[0].ISIN = "tampered copy"
+	if !p.IntegrityOK() {
+		t.Fatal("caller mutated sealed projection through copy")
+	}
+	p.entries[0].ISIN = "tampered internal"
+	if p.IntegrityOK() {
+		t.Fatal("typed projection mutation went unnoticed")
+	}
+	a, _ = universeFake(base, all, func() time.Time { return now }, nil)
+	p, err = a.collectUniverseProjectionContract(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.allRaw[0] ^= 1
+	if p.IntegrityOK() {
+		t.Fatal("raw-body mutation went unnoticed")
+	}
+	live, err := NewReadOnlyAdapter(func(context.Context) (string, error) { return "unused", nil }, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.collectUniverseProjectionContract(context.Background()); !errors.Is(err, ErrReadOnlyDisabled) {
+		t.Fatalf("production-origin collector invoked: %v", err)
+	}
+}
+
+func TestSyntheticProjectionMissingCountsMatchAllEntriesAndContract(t *testing.T) {
+	now := time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
+	base := universeJSON([]map[string]string{{"uid": "synthetic-complete", "figi": "SYNFIGI1", "isin": "RU000SYN0001"}})
+	all := universeJSON([]map[string]string{
+		{"uid": "synthetic-complete", "figi": "SYNFIGI1", "isin": "RU000SYN0001"},
+		{"uid": "synthetic-no-isin", "figi": "SYNFIGI2"},
+		{"uid": "synthetic-no-figi", "isin": "RU000SYN0003"},
+	})
+	projection, err := SyntheticUniverseProjection(base, all, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := projection.Summary()
+	missingISIN, missingFIGI := 0, 0
+	for _, entry := range projection.Entries() {
+		if entry.ISIN == "" {
+			missingISIN++
+		}
+		if entry.FIGI == "" {
+			missingFIGI++
+		}
+	}
+	if summary.MissingISINCount != missingISIN || summary.MissingFIGICount != missingFIGI || missingISIN != 1 || missingFIGI != 1 || !contains(summary.Gaps, "SECONDARY_IDENTIFIER_MAPPING_INCOMPLETE") || summary.DecisionReady {
+		t.Fatalf("synthetic summary disagrees with ALL entries: %+v", summary)
+	}
+	adapter, _ := universeFake(base, all, func() time.Time { return now }, nil)
+	contract, err := adapter.collectUniverseContract(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.MissingISINCount != contract.MissingISINCount || summary.MissingFIGICount != contract.MissingFIGICount || summary.AllCount != contract.AllCount {
+		t.Fatalf("synthetic and fake-transport diagnostics diverged: synthetic=%+v contract=%+v", summary, contract)
+	}
+}
+
 func TestUniverseParserFailsClosed(t *testing.T) {
 	bad := []string{
 		`{}`,

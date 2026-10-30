@@ -192,47 +192,53 @@ func skipUniqueJSON(d *json.Decoder, depth int) error {
 // collectUniverseContract is deliberately private: only fake-transport tests
 // invoke it. No CLI/browser/owner pipeline can activate a live inventory run.
 func (a *ReadOnlyAdapter) collectUniverseContract(ctx context.Context) (UniverseSummary, error) {
-	if a == nil || a.probe == nil || a.auth == nil || a.clock == nil {
-		return UniverseSummary{}, ErrReadOnlyDisabled
+	p, err := a.collectUniverseProjectionContract(ctx)
+	if err != nil {
+		return UniverseSummary{}, err
+	}
+	return p.Summary(), nil
+}
+
+func (a *ReadOnlyAdapter) collectUniverseProjectionContract(ctx context.Context) (UniverseProjection, error) {
+	if a == nil || a.probe == nil || a.auth == nil || a.clock == nil || !a.fixtureInjected {
+		return UniverseProjection{}, ErrReadOnlyDisabled
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var err error
 	ctx, err = a.pinCredential(ctx)
 	if err != nil {
-		return UniverseSummary{}, err
+		return UniverseProjection{}, err
 	}
 	started := a.clock().UTC()
 	basePage, err := a.probe.postLimited(ctx, bondsPath, "", "", map[string]string{"instrumentStatus": "INSTRUMENT_STATUS_BASE"}, maxUniverseBodyBytes)
 	if err != nil {
-		return UniverseSummary{}, sanitizedReadError(err)
+		return UniverseProjection{}, sanitizedReadError(err)
 	}
 	base, baseAmbiguous, err := parseUniverseBody(basePage.raw)
 	if err != nil {
-		return UniverseSummary{}, ErrReadOnlyUnsafe
+		return UniverseProjection{}, ErrReadOnlyUnsafe
 	}
-	basePage.raw = nil
 	allPage, err := a.probe.postLimited(ctx, bondsPath, "", "", map[string]string{"instrumentStatus": "INSTRUMENT_STATUS_ALL"}, maxUniverseBodyBytes)
 	if err != nil {
-		return UniverseSummary{}, sanitizedReadError(err)
+		return UniverseProjection{}, sanitizedReadError(err)
 	}
 	all, allAmbiguous, err := parseUniverseBody(allPage.raw)
 	if err != nil {
-		return UniverseSummary{}, ErrReadOnlyUnsafe
+		return UniverseProjection{}, ErrReadOnlyUnsafe
 	}
-	allPage.raw = nil
 	for uid, b := range base {
 		v, ok := all[uid]
 		if !ok || (b.figi != "" && v.figi != "" && b.figi != v.figi) || (b.isin != "" && v.isin != "" && b.isin != v.isin) {
-			return UniverseSummary{}, ErrReadOnlyUnsafe
+			return UniverseProjection{}, ErrReadOnlyUnsafe
 		}
 	}
 	completed := a.clock().UTC()
 	if ctx.Err() != nil {
-		return UniverseSummary{}, ErrReadOnlyInterrupted
+		return UniverseProjection{}, ErrReadOnlyInterrupted
 	}
 	if started.IsZero() || basePage.RetrievedAt.Before(started) || allPage.RetrievedAt.Before(basePage.RetrievedAt) || completed.Before(allPage.RetrievedAt) || completed.Sub(started) > 20*time.Second {
-		return UniverseSummary{}, ErrReadOnlyUnsafe
+		return UniverseProjection{}, ErrReadOnlyUnsafe
 	}
 	gaps := []string{"NO_PROVIDER_PAGINATION_OR_CATALOG_COMPLETENESS_PROOF", "TOKEN_SCOPE_AND_OWNER_ELIGIBILITY_UNKNOWN", "MOEX_ALL_BOND_COVERAGE_UNKNOWN", "BASE_ALL_NONATOMIC", "NO_PUBLICATION_TIMES", "LIVE_RESPONSE_COMPATIBILITY_UNVERIFIED"}
 	ambiguous := baseAmbiguous || allAmbiguous
@@ -252,5 +258,10 @@ func (a *ReadOnlyAdapter) collectUniverseContract(ctx context.Context) (Universe
 		gaps = append(gaps, "SECONDARY_IDENTIFIER_MAPPING_INCOMPLETE")
 	}
 	sort.Strings(gaps)
-	return UniverseSummary{Version: UniverseContractVersion, Mode: ReadOnlyContractMode, State: "COVERAGE_UNKNOWN", BoundedResponsesComplete: true, DecisionReady: false, OwnerEligibilityKnown: false, BaseCount: len(base), AllCount: len(all), MissingISINCount: missingISIN, MissingFIGICount: missingFIGI, AmbiguousSecondaryIDs: ambiguous, BaseRequestSHA256: basePage.RequestSHA256, AllRequestSHA256: allPage.RequestSHA256, BaseResponseSHA256: basePage.ResponseSHA256, AllResponseSHA256: allPage.ResponseSHA256, BaseRetrievedAt: basePage.RetrievedAt, AllRetrievedAt: allPage.RetrievedAt, StartedAt: started, CompletedAt: completed, Gaps: gaps}, nil
+	summary := UniverseSummary{Version: UniverseContractVersion, Mode: ReadOnlyContractMode, State: "COVERAGE_UNKNOWN", BoundedResponsesComplete: true, DecisionReady: false, OwnerEligibilityKnown: false, BaseCount: len(base), AllCount: len(all), MissingISINCount: missingISIN, MissingFIGICount: missingFIGI, AmbiguousSecondaryIDs: ambiguous, BaseRequestSHA256: basePage.RequestSHA256, AllRequestSHA256: allPage.RequestSHA256, BaseResponseSHA256: basePage.ResponseSHA256, AllResponseSHA256: allPage.ResponseSHA256, BaseRetrievedAt: basePage.RetrievedAt, AllRetrievedAt: allPage.RetrievedAt, StartedAt: started, CompletedAt: completed, Gaps: gaps}
+	projection := newUniverseProjection(summary, base, all, basePage.raw, allPage.raw)
+	if !projection.IntegrityOK() {
+		return UniverseProjection{}, ErrReadOnlyUnsafe
+	}
+	return projection, nil
 }
