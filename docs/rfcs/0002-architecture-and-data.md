@@ -161,6 +161,12 @@ A new library-only, synthetic-only path computes the mock capture and six determ
 
 This is not a replacement of M7/M7b–f storage: native and PostgreSQL runs, M1/M2/M5 tables, legacy v2 files, v3 derived-account stages, and separate M7d vaults retain their existing plaintext or separate-copy properties. No live connector, CLI/browser route, migration, protobuf contract, recommendation, or order capability is added. A real-owner archive would require a separately reviewed input and complete sink inventory, key custody, retention/deletion, privacy and host controls, and an explicit promotion decision. See [M7g operation](../m7g-protected-synthetic-archive.md).
 
+## M2b synthetic observation adjudication boundary (2026-10-30)
+
+An isolated, in-memory `internal/ledger/observed` v1 contract retains every bounded synthetic broker/report row by canonical typed-batch SHA-256 and ordinal. This hash is not a checksum of original broker document bytes or proof of provider authenticity. Mutable provider operation IDs remain attributes, never ledger event keys. A caller explicitly pins row-to-logical-event adjudications, equivalent cross-source rows, correction links, and reused-ID distinctions; unadjudicated, contradictory, late or ambiguous rows block projection. Complete dated roster provenance, opening balances with known lot basis, and zero-pending broker snapshots are mandatory. The selected projection is checked account by account against snapshots and consolidated only after every gate passes.
+
+The v1 path has no report upload, owner ingest, persistent store, CLI/browser/server route, migration, protobuf change, or recommendation link. Its `Synthetic=true` assertion and reviewer timestamps are fixture contracts, not a security boundary or a real human review system. Even `RECONCILED_SYNTHETIC` means only that the supplied mock evidence agrees under this model; `DecisionReady` remains false. Sources published or retrieved after the as-of cutoff and later reviews are excluded before validation, hashing and output. Rows already known but not yet effective are retained for inspection, marked not applicable, and cannot be posted. Existing owner-facing abstention is unchanged. See [M2b operation](../m2b-synthetic-observation-adjudication.md).
+
 ## Acceptance criteria
 
 - Replaying the same raw dataset creates byte-equivalent canonical facts, aside from run metadata.

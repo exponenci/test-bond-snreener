@@ -87,6 +87,8 @@ M1 adds optional PostgreSQL-backed synthetic capture with immutable raw pages, p
 
 M2 adds a capture-pinned synthetic portfolio ledger, fixed-rate RUB cash-flow and yield engine, account-report preview adapters, and matching CLI/browser portfolio views. See [M2 ledger and bond-math operation](docs/m2-ledger-and-bond-math.md). The M1 fixture intentionally remains unreconciled and its bond lacks complete redemption terms; no recommendation is enabled.
 
+M2b adds an [isolated synthetic observation/adjudication contract](docs/m2b-synthetic-observation-adjudication.md) for mock broker/report rows, corrections, transfers and multi-account reconciliation. It has no owner upload or decision route; even a reconciled fixture is never decision-ready.
+
 M3 adds a six-bond **partial synthetic** universe, order-book/liquidity and curve facts, a capture-pinned deterministic screen, reason codes, and CLI/browser/CSV views. See [M3 universe and screener operation](docs/m3-universe-and-screening.md). This is research only: it neither proves live market coverage nor enables recommendations.
 
 M4 adds **synthetic, partial** issuer dossiers, source/claim provenance, period-aware credit features, mapping-review gates, and a rights-gated direct-document acquisition boundary. See [M4 issuer dossier operation](docs/m4-issuer-research.md) and [M4 acquisition boundary](docs/m4-acquisition.md). The browser and CLI show hypothetical evidence and explicit gaps; live web discovery, secure retained documents, durable corrections, and no-issuer-API end-to-end research remain open. Recommendations remain disabled.
