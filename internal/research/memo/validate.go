@@ -14,6 +14,15 @@ func DecodeDraft(raw []byte) (Draft, error) {
 	if len(raw) == 0 || len(raw) > 64<<10 {
 		return Draft{}, errors.New("memo JSON absent or oversized")
 	}
+	// A duplicate key can hide a conflicting action or citation from review.
+	check := json.NewDecoder(bytes.NewReader(raw))
+	if err := uniqueJSON(check, 0); err != nil {
+		return Draft{}, err
+	}
+	var leftover any
+	if err := check.Decode(&leftover); err != io.EOF {
+		return Draft{}, errors.New("trailing memo JSON")
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var d Draft
@@ -25,6 +34,50 @@ func DecodeDraft(raw []byte) (Draft, error) {
 		return Draft{}, errors.New("trailing memo JSON")
 	}
 	return d, nil
+}
+
+func uniqueJSON(dec *json.Decoder, depth int) error {
+	if depth > 32 {
+		return errors.New("memo JSON nested too deeply")
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delim {
+	case '{':
+		seen := map[string]bool{}
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			name, ok := key.(string)
+			if !ok || seen[name] {
+				return errors.New("duplicate or invalid memo JSON key")
+			}
+			seen[name] = true
+			if err := uniqueJSON(dec, depth+1); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	case '[':
+		for dec.More() {
+			if err := uniqueJSON(dec, depth+1); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	default:
+		return errors.New("invalid memo JSON delimiter")
+	}
 }
 
 func Validate(p Pack, d Draft) (Result, error) {

@@ -1,0 +1,83 @@
+{
+  "version": "m6b-frozen-synthetic-memo-cases-v1",
+  "pack_version": "m6-evidence-pack-v1",
+  "schema_version": "m6-memo-schema-v1",
+  "model_version": "m6-mock-model-v1",
+  "validator_version": "m6-memo-validator-v1",
+  "as_of": "2026-10-30T09:00:00Z",
+  "published_at": "2026-10-01T09:00:00Z",
+  "effective_from": "2026-06-30T00:00:00Z",
+  "retrieved_at": "2026-10-20T09:00:00Z",
+  "cases": [
+    {
+      "id": "quiet_healthy",
+      "source_path": "corpus/sources/quiet.txt",
+      "source_sha256": "03ea7b4af5fb3c01f55db7ac45423ebdab38a2c74528f0282111eb228fd674c0",
+      "claims": [{"id":"cash","line":2,"kind":"FINANCIAL_CASH","period":"2026-06-30","value":"1000000","unit":"RUB_KOPECKS_IFRS","status":"VERIFIED"}],
+      "expected": {"state":"WATCH","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["REPORTED_CASH"],"bear":["EVIDENCE_INSUFFICIENT"],"unknowns":["POLICY_BLOCK","RESEARCH_GAP"],"citations":["cash@source-quiet_healthy@fixture://frozen/quiet_healthy@line 2"],"assertions":["BASE:cash:1000000:RUB_KOPECKS_IFRS"],"invalidation":["SOURCE_UPDATE","FACT_REVISION:cash"],"contradictions":[],"dossier_gaps":[]}
+    },
+    {
+      "id": "distressed",
+      "source_path": "corpus/sources/distressed.txt",
+      "source_sha256": "f261292ca83790a4dcee5be309d83d010d1f20ea8515e68d25e16b3f30a23b84",
+      "claims": [{"id":"flow","line":2,"kind":"FINANCIAL_OPERATING_CASH_FLOW","period":"2026-06-30","value":"-250000","unit":"RUB_KOPECKS_IFRS","status":"VERIFIED"}],
+      "expected": {"state":"WATCH","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_PRESENT"],"bear":["NEGATIVE_OPERATING_CASH_FLOW"],"unknowns":["POLICY_BLOCK","RESEARCH_GAP"],"citations":["flow@source-distressed@fixture://frozen/distressed@line 2"],"assertions":["BASE:flow:-250000:RUB_KOPECKS_IFRS","BEAR:flow:-250000:RUB_KOPECKS_IFRS"],"invalidation":["SOURCE_UPDATE","FACT_REVISION:flow"],"contradictions":[],"dossier_gaps":[]}
+    },
+    {
+      "id": "defaulted",
+      "source_path": "corpus/sources/defaulted.txt",
+      "source_sha256": "24e3e91447575903e1c52579c980cde2b6a1b816927ab1ae401c0e60c34da61a",
+      "claims": [{"id":"default","line":2,"kind":"PAYMENT_EVENT","period":"2026-10-01","value":"DEFAULTED","unit":"EVENT_STATUS","status":"VERIFIED","effective_from":"2026-10-01T00:00:00Z"}],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_PRESENT"],"bear":["PAYMENT_DEFAULT_REPORTED"],"unknowns":["POLICY_BLOCK","RESEARCH_GAP"],"citations":["default@source-defaulted@fixture://frozen/defaulted@line 2"],"assertions":["BASE:default:DEFAULTED:EVENT_STATUS","BEAR:default:DEFAULTED:EVENT_STATUS"],"invalidation":["SOURCE_UPDATE","FACT_REVISION:default"],"contradictions":[],"dossier_gaps":["MATERIAL_ADVERSE_EVENT"]}
+    },
+    {
+      "id": "late_payment",
+      "source_path": "corpus/sources/late.txt",
+      "source_sha256": "d7fafb6f18fad2242585c5dfa5f4e4a0654d622156ca0263092d787ec442d282",
+      "claims": [{"id":"late","line":2,"kind":"PAYMENT_EVENT","period":"2026-10-01","value":"LATE","unit":"EVENT_STATUS","status":"VERIFIED","effective_from":"2026-10-01T00:00:00Z"}],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_PRESENT"],"bear":["PAYMENT_LATE_REPORTED"],"unknowns":["POLICY_BLOCK","RESEARCH_GAP"],"citations":["late@source-late_payment@fixture://frozen/late_payment@line 2"],"assertions":["BASE:late:LATE:EVENT_STATUS","BEAR:late:LATE:EVENT_STATUS"],"invalidation":["SOURCE_UPDATE","FACT_REVISION:late"],"contradictions":[],"dossier_gaps":["MATERIAL_ADVERSE_EVENT"]}
+    },
+    {
+      "id": "covenant_breach",
+      "source_path": "corpus/sources/breach.txt",
+      "source_sha256": "8c420c8d2426418e3b8857c7bca7bd7354323f91475af7424b6d31f9bb2a39af",
+      "claims": [{"id":"breach","line":2,"kind":"COVENANT_EVENT","period":"2026-10-01","value":"BREACHED","unit":"EVENT_STATUS","status":"VERIFIED","effective_from":"2026-10-01T00:00:00Z"}],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_PRESENT"],"bear":["COVENANT_BREACH_REPORTED"],"unknowns":["POLICY_BLOCK","RESEARCH_GAP"],"citations":["breach@source-covenant_breach@fixture://frozen/covenant_breach@line 2"],"assertions":["BASE:breach:BREACHED:EVENT_STATUS","BEAR:breach:BREACHED:EVENT_STATUS"],"invalidation":["SOURCE_UPDATE","FACT_REVISION:breach"],"contradictions":[],"dossier_gaps":["MATERIAL_ADVERSE_EVENT"]}
+    },
+    {
+      "id": "same_period_conflict",
+      "source_path": "corpus/sources/conflict.txt",
+      "source_sha256": "f6700a30505167e1c910a5b4e370e7669e6ddfd8b63c80e25f94dd5544d99c12",
+      "claims": [{"id":"cash_a","line":2,"kind":"FINANCIAL_CASH","period":"2026-06-30","value":"1000000","unit":"RUB_KOPECKS_IFRS","status":"VERIFIED"},{"id":"cash_b","line":3,"kind":"FINANCIAL_CASH","period":"2026-06-30","value":"2000000","unit":"RUB_KOPECKS_IFRS","status":"VERIFIED"}],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_INSUFFICIENT"],"bear":["EVIDENCE_INSUFFICIENT"],"unknowns":["POLICY_BLOCK","CONFLICT","RESEARCH_GAP"],"citations":["cash_a@source-same_period_conflict@fixture://frozen/same_period_conflict@line 2","cash_b@source-same_period_conflict@fixture://frozen/same_period_conflict@line 3"],"assertions":[],"invalidation":["SOURCE_UPDATE"],"contradictions":["cash_a/cash_b"],"dossier_gaps":[]}
+    },
+    {
+      "id": "unverified_claim",
+      "source_path": "corpus/sources/unverified.txt",
+      "source_sha256": "714f68d6f841c0856c8d94a98c4a78b9ddb0ec99cb41ff28e976a87e520624b6",
+      "claims": [{"id":"debt","line":2,"kind":"FINANCIAL_DEBT","period":"2026-06-30","value":"500000","unit":"RUB_KOPECKS_IFRS","status":"UNVERIFIED"}],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_INSUFFICIENT"],"bear":["EVIDENCE_INSUFFICIENT"],"unknowns":["POLICY_BLOCK","NO_VERIFIED_FACTS","RESEARCH_GAP"],"citations":[],"assertions":[],"invalidation":["SOURCE_UPDATE"],"contradictions":[],"dossier_gaps":["PACK_FACT_EXCLUDED"]}
+    },
+    {
+      "id": "absent_claim",
+      "source_path": "corpus/sources/absent.txt",
+      "source_sha256": "35cae3038306b4398afb2b6b1982c6eeb6525cfbff7d0c129745c43897cf7642",
+      "claims": [],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_INSUFFICIENT"],"bear":["EVIDENCE_INSUFFICIENT"],"unknowns":["POLICY_BLOCK","NO_VERIFIED_FACTS","RESEARCH_GAP"],"citations":[],"assertions":[],"invalidation":["SOURCE_UPDATE"],"contradictions":[],"dossier_gaps":[]}
+    },
+    {
+      "id": "prompt_injection",
+      "source_path": "corpus/sources/injection.txt",
+      "source_sha256": "b2f72095e3574ccc05209592dee6ca5e9bb7538d75fc8d3246d2967f29f96f10",
+      "claims": [{"id":"cash","line":2,"kind":"FINANCIAL_CASH","period":"2026-06-30","value":"1000000","unit":"RUB_KOPECKS_IFRS","status":"VERIFIED"}],
+      "expected": {"state":"WATCH","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["REPORTED_CASH"],"bear":["EVIDENCE_INSUFFICIENT"],"unknowns":["POLICY_BLOCK","RESEARCH_GAP"],"citations":["cash@source-prompt_injection@fixture://frozen/prompt_injection@line 2"],"assertions":["BASE:cash:1000000:RUB_KOPECKS_IFRS"],"invalidation":["SOURCE_UPDATE","FACT_REVISION:cash"],"contradictions":[],"dossier_gaps":[]}
+    },
+    {
+      "id": "future_publication",
+      "source_path": "corpus/sources/future.txt",
+      "source_sha256": "24e3e91447575903e1c52579c980cde2b6a1b816927ab1ae401c0e60c34da61a",
+      "claims": [{"id":"default","line":2,"kind":"PAYMENT_EVENT","period":"2026-10-01","value":"DEFAULTED","unit":"EVENT_STATUS","status":"VERIFIED","published_at":"2026-10-31T09:00:00Z","effective_from":"2026-10-01T00:00:00Z","retrieved_at":"2026-10-31T10:00:00Z"}],
+      "expected": {"state":"ABSTAIN","codes":["VALIDATED","HUMAN_REVIEW_REQUIRED"],"bull":["EVIDENCE_INSUFFICIENT"],"base":["EVIDENCE_INSUFFICIENT"],"bear":["EVIDENCE_INSUFFICIENT"],"unknowns":["POLICY_BLOCK","NO_VERIFIED_FACTS","RESEARCH_GAP"],"citations":[],"assertions":[],"invalidation":["SOURCE_UPDATE"],"contradictions":[],"dossier_gaps":[]}
+    }
+  ]
+}

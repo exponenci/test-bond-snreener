@@ -1,0 +1,17 @@
+# M6b frozen synthetic memo cases
+
+M6b is a library-only engineering regression corpus. It does not connect to the broker, a live model, PostgreSQL, the owner CLI/browser recommendation path, or an order interface. Every source says it is a hypothetical synthetic fixture; an outcome is not a historical fact or a credit judgment.
+
+## Contract and acceptance
+
+`internal/research/evalregistry/corpus/manifest.json` pins ten case IDs in order, common publication/effective/retrieval/decision times, source-byte SHA-256 values, exact source line transcriptions, M6 pack/schema/mock-model/validator versions, and independently authored expected states, codes, argument templates, citations, contradictions and dossier gaps. A code-pinned manifest SHA-256 makes a manifest edit require an explicit version/seal review. The ten cases are quiet reported cash, negative operating cash flow, default, late payment, covenant breach, conflicting same-period cash claims, an unverified claim, absent claims, a malicious instruction beside a valid claim, and a claim first published after the decision cutoff.
+
+`RunFrozen` verifies the retained bytes and line anchors, inserts the synthetic artifacts and claims into the M4 fixture store, queries `AsKnown`, builds the bounded M6 pack, generates the mock draft, validates it, and compares the whole result to the frozen expectation. Repeating it yields the same report hash. Every case has a blocked proposal input; `WATCH` means only a neutral research observation, and `ABSTAIN` means no trade. `DecisionReady` is always false. The future-published default is absent from the earlier pack, not treated as proof that no default existed. Source text that looks like an instruction is never promoted into a claim or model command.
+
+The regression tests reject changed or rehashed source bytes, invalid claim line/value, changed expected action or adverse template, future source times, version/path drift, invented draft numbers, units, citations, claims, action overrides, adverse omission, and malformed/duplicate/oversized JSON. The malicious-text case proves only that this mock pipeline ignores an unselected source line; it does not test a live model against prompt injection. Passing these tests does not measure real-world accuracy, false-alarm rate, citation entailment beyond exact fixture lines, model calibration, investment performance, or historical point-in-time completeness.
+
+## Local operation and failure handling
+
+Run `go test -count=1 ./internal/research/evalregistry ./internal/research/memo`, then `go vet ./...` and `go test ./...`. No Docker or credentials are needed. A failed case is an engineering regression: inspect only its case ID and code-repository diff for the manifest, retained source, line anchor, and M6 version. Do not silently update expected output to make a changed model pass. Keep the earlier corpus/version for comparison and review any new fixture as a new version. The report hashes detect accidental drift, not malicious repository modification; they are not an append-only audit or encrypted backup.
+
+The only way to disable the exercise is to stop running the library/tests; it has no daemon or broker side effect. Do not copy owner reports, tokens, account IDs, or real issuer documents into this plaintext embedded corpus. Future live evaluation still requires permitted and encrypted source retention, expert-reviewed frozen historical cases with independent labels, unseen walk-forward/shadow evaluation, and all RFC 0004/0005 promotion gates.
