@@ -121,6 +121,8 @@ M1h extends that unactivated adapter with a mock-backed capability observation f
 
 M1i adds an unactivated, mock-only full-body `Bonds(BASE/ALL)` inventory contract with a separate 32 MiB per-response cap, bounded streaming JSON parsing, UID/subset and ambiguous-secondary-ID checks, and redacted counts/hashes/times. It cannot prove the provider or MOEX universe complete, nor owner eligibility; `COVERAGE_UNKNOWN` and `DecisionReady=false` remain. It has no live owner route or persistence. See [M1i universe contract](docs/m1i-universe-contract.md).
 
+M1j adds an unactivated, fake-transport historical-operations contract for an explicitly expected open/closed ordinary roster. It preserves bounded cursor pages and repeated mutable provider IDs privately, while deliberate summary access yields owner-scoped aggregate diagnostics. No broker-report/opening-balance reconciliation or complete owner-history claim follows; `COVERAGE_UNKNOWN` and `DecisionReady=false` remain. There is no owner CLI/browser route or persistence. See [M1j history contract](docs/m1j-history-contract.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh
