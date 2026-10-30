@@ -1,0 +1,15 @@
+# M4b synthetic research journal
+
+This is a library-only test seam in `internal/research/journal`; it is not connected to CLI, browser, server, live acquisition, owner data, canonical facts, or proposals. It needs no credentials. Disable it by not calling `journal.New()`; no background process or migration exists.
+
+Create an in-memory journal with synthetic-only records. Each planned task has an exact source, host, method, issuer, report period, and research purpose. An explicit grant for that scope must carry dated, retained terms and robots bytes with matching SHA-256, and affirm access, automation, retention, and redistribution. A redirect requires a grant for every host. Grants can expire or be revoked; overlapping grants are ambiguous and deny use. These are fixture assertions only, not legal determinations or permissions for the existing live adapter.
+
+Add explicit DENIED, FAILED, NO_RESULT, or FOUND attempts; absent attempts project as UNSEARCHED. A FOUND artifact retains at most 1 MiB of source bytes, with an 8 MiB aggregate artifact budget; each terms/robots document is at most 64 KiB, with a separate 8 MiB policy-byte budget. Each record type has a 64-item limit. A claim must identify a byte range whose exact source text is its value; metadata alone cannot substantiate it. A dated synthetic review accepts or rejects a claim. Accepted corrections point to an earlier accepted same-kind, same-period claim. Forks, orphans, conflicting roots, missing reviews, missing rights, bad hashes, and incomplete searches block the projection.
+
+A later FAILED or NO_RESULT attempt remains a blocking coverage gap even if an earlier FOUND attempt retained a usable artifact. The earlier artifact is kept for correction-chain provenance, not treated as proof the latest search succeeded. Redirect rights must hold at retrieval, each FOUND attempt, and as-of time; later regranting cannot fill a revoked interval. Zero selected accepted claims is also an explicit coverage gap.
+
+`AsKnown` filters publication, retrieval, review, task and attempt times to a requested as-of instant; the separate effective instant cannot exceed as-of. It emits a deterministic input hash, report digest, selected synthetic claims, search outcomes, and fixed-code gaps. `DecisionReady` is always false, including when the state is `SYNTHETIC_EVIDENCE_PROJECTED`. The journal and report redact their default/log formatting. Never log their raw fields or serialize them as owner records.
+
+`Selected` is diagnostic only: never consume it as approved evidence when `State` is not `SYNTHETIC_EVIDENCE_PROJECTED`. In particular, a pending correction or failed later search can leave an earlier accepted claim visible while the report is blocked.
+
+This does not provide durable replay, a source-rights adjudication service, claim extraction/semantic entailment, authenticated expert review, real issuer coverage, or any permission to retain live content. Those remain gates before an end-to-end dossier can influence a proposal.
