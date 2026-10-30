@@ -1,0 +1,63 @@
+{
+  "version": "m7h-frozen-synthetic-windows-v1",
+  "windows": [
+    {
+      "id": "HYP-WINDOW-2026-NOV",
+      "from": "2026-11-02T07:00:00Z",
+      "to": "2026-11-04T07:00:00Z",
+      "training_end": "2026-10-31T00:00:00Z",
+      "parameters_frozen_at": "2026-10-30T00:00:00Z",
+      "parameter_version": "hypothetical-nov-v1",
+      "initial_cash_kopecks": 30000000,
+      "initial_holdings": [
+        {"instrument_ref":"HYP-HEALTHY","lots":1,"tax_basis_kopecks_per_lot":100000},
+        {"instrument_ref":"HYP-DEFAULT","lots":1,"tax_basis_kopecks_per_lot":100000}
+      ],
+      "instruments": [
+        {"ref":"HYP-HEALTHY","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":10000},
+        {"ref":"HYP-DEFAULT","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":10000},
+        {"ref":"HYP-MATURED","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":8000},
+        {"ref":"HYP-DELISTED","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":9000},
+        {"ref":"HYP-RESTRUCTURED","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":11000},
+        {"ref":"HYP-ILLIQUID","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":12000},
+        {"ref":"HYP-OFZ","kind":"OFZ","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":10000}
+      ],
+      "assumptions":{"commission_bps":4,"income_tax_bps":1500,"slippage_bps":5,"impact_bps":5,"participation_bps":1000,"latency_seconds":5,"max_quote_age_seconds":60,"cash_yield_bps":0,"recovery_bps":2000,"recovery_delay_days":0,"max_ofz_duration_gap_bps_years":1000},
+      "observations": [
+        {"at":"2026-11-02T07:00:00Z","available":{"published_at":"2026-11-02T06:59:00Z","effective_at":"2026-11-02T06:59:00Z","retrieved_at":"2026-11-02T06:59:59Z","source_ref":"hypothetical:m7h:nov:opening"},"quotes":[["HYP-HEALTHY",100000,100500,500,10000],["HYP-DEFAULT",98000,100000,100,1000],["HYP-OFZ",99000,99500,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]]},
+        {"at":"2026-11-02T07:00:05Z","available":{"published_at":"2026-11-02T06:59:05Z","effective_at":"2026-11-02T06:59:05Z","retrieved_at":"2026-11-02T07:00:04Z","source_ref":"hypothetical:m7h:nov:fill"},"quotes":[["HYP-HEALTHY",100100,100600,500,10000],["HYP-DEFAULT",97000,99000,100,1000],["HYP-OFZ",99100,99600,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]]},
+        {"at":"2026-11-03T07:00:00Z","available":{"published_at":"2026-11-03T06:59:00Z","effective_at":"2026-11-03T06:59:00Z","retrieved_at":"2026-11-03T06:59:59Z","source_ref":"hypothetical:m7h:nov:middle"},"quotes":[["HYP-HEALTHY",101000,101500,500,10000],["HYP-OFZ",100000,100500,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]],"events":[["HYP-DEFAULT","DEFAULT",0],["HYP-MATURED","PRINCIPAL",100000],["HYP-OFZ","COUPON",1000]]},
+        {"at":"2026-11-04T07:00:00Z","available":{"published_at":"2026-11-04T06:59:00Z","effective_at":"2026-11-04T06:59:00Z","retrieved_at":"2026-11-04T06:59:59Z","source_ref":"hypothetical:m7h:nov:terminal"},"quotes":[["HYP-HEALTHY",102000,102500,500,10000],["HYP-OFZ",101000,101500,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]],"events":[["HYP-DEFAULT","RECOVERY",20000]]}
+      ],
+      "orders":[["2026-11-02T07:00:00Z","HYP-HEALTHY","SELL",1],["2026-11-02T07:00:00Z","HYP-OFZ","BUY",1],["2026-11-02T07:00:00Z","HYP-ILLIQUID","BUY",1]]
+    },
+    {
+      "id": "HYP-WINDOW-2027-FEB",
+      "from": "2027-02-01T07:00:00Z",
+      "to": "2027-02-03T07:00:00Z",
+      "training_end": "2027-01-30T00:00:00Z",
+      "parameters_frozen_at": "2027-01-29T00:00:00Z",
+      "parameter_version": "hypothetical-feb-v1",
+      "initial_cash_kopecks": 40000000,
+      "initial_holdings": [
+        {"instrument_ref":"HYP-RESTRUCTURED","lots":1,"tax_basis_kopecks_per_lot":100000},
+        {"instrument_ref":"HYP-DELISTED","lots":1,"tax_basis_kopecks_per_lot":95000}
+      ],
+      "instruments": [
+        {"ref":"HYP-HEALTHY","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":10000},
+        {"ref":"HYP-DELISTED","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":9000},
+        {"ref":"HYP-RESTRUCTURED","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":11000},
+        {"ref":"HYP-ILLIQUID","kind":"CORPORATE","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":12000},
+        {"ref":"HYP-OFZ","kind":"OFZ","lot_size":1,"face_kopecks_per_lot":100000,"duration_bps_years":10000}
+      ],
+      "assumptions":{"commission_bps":4,"income_tax_bps":1500,"slippage_bps":5,"impact_bps":5,"participation_bps":1000,"latency_seconds":5,"max_quote_age_seconds":60,"cash_yield_bps":0,"recovery_bps":2000,"recovery_delay_days":0,"max_ofz_duration_gap_bps_years":1000},
+      "observations": [
+        {"at":"2027-02-01T07:00:00Z","available":{"published_at":"2027-02-01T06:59:00Z","effective_at":"2027-02-01T06:59:00Z","retrieved_at":"2027-02-01T06:59:59Z","source_ref":"hypothetical:m7h:feb:opening"},"quotes":[["HYP-RESTRUCTURED",102000,103000,500,10000],["HYP-DELISTED",97000,98000,500,10000],["HYP-OFZ",99500,100000,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]]},
+        {"at":"2027-02-01T07:00:05Z","available":{"published_at":"2027-02-01T06:59:05Z","effective_at":"2027-02-01T06:59:05Z","retrieved_at":"2027-02-01T07:00:04Z","source_ref":"hypothetical:m7h:feb:fill"},"quotes":[["HYP-RESTRUCTURED",102100,103100,500,10000],["HYP-DELISTED",97100,98100,500,10000],["HYP-OFZ",99600,100100,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]]},
+        {"at":"2027-02-02T07:00:00Z","available":{"published_at":"2027-02-02T06:59:00Z","effective_at":"2027-02-02T06:59:00Z","retrieved_at":"2027-02-02T06:59:59Z","source_ref":"hypothetical:m7h:feb:middle"},"quotes":[["HYP-RESTRUCTURED",50000,55000,500,10000],["HYP-DELISTED",70000,75000,500,10000],["HYP-OFZ",100000,100500,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]],"events":[["HYP-RESTRUCTURED","RESTRUCTURE",0],["HYP-DELISTED","DELIST",0]]},
+        {"at":"2027-02-03T07:00:00Z","available":{"published_at":"2027-02-03T06:59:00Z","effective_at":"2027-02-03T06:59:00Z","retrieved_at":"2027-02-03T06:59:59Z","source_ref":"hypothetical:m7h:feb:terminal"},"quotes":[["HYP-RESTRUCTURED",45000,50000,500,10000],["HYP-DELISTED",60000,65000,500,10000],["HYP-OFZ",100500,101000,1000,10000],["HYP-ILLIQUID",120000,122000,0,0]]}
+      ],
+      "orders":[["2027-02-01T07:00:00Z","HYP-RESTRUCTURED","SELL",1],["2027-02-01T07:00:00Z","HYP-OFZ","BUY",1],["2027-02-01T07:00:00Z","HYP-ILLIQUID","BUY",1]]
+    }
+  ]
+}
