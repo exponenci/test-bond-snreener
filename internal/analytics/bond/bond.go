@@ -13,10 +13,26 @@ import (
 type DayCount string
 
 const (
-	ACT365F   DayCount = "ACT/365F"
-	ACTACT    DayCount = "ACT/ACT"
-	Thirty360 DayCount = "30/360"
+	ACT365F DayCount = "ACT/365F"
+	ACTACT  DayCount = "ACT/ACT"
+	// Generic 30/360 has no verified market variant; its cash-flow arithmetic is research-only.
+	Thirty360               DayCount = "30/360"
+	Thirty360UnverifiedCode          = "DAY_COUNT_30_360_UNVERIFIED"
 )
+
+var ErrUnverifiedThirty360 = errors.New("30/360 market variant is unverified; price and yield analysis blocked")
+
+// RequireAnalyticsDayCount keeps unverified accrual conventions out of priced analysis.
+func RequireAnalyticsDayCount(convention DayCount) error {
+	switch convention {
+	case ACT365F, ACTACT:
+		return nil
+	case Thirty360:
+		return ErrUnverifiedThirty360
+	default:
+		return errors.New("unsupported day-count convention")
+	}
+}
 
 type BusinessDayConvention string
 
@@ -511,6 +527,9 @@ func BuyerFlows(t Terms, settlement time.Time) ([]CashFlow, []CashFlow, []string
 }
 
 func Analyze(t Terms, quote Quote, settlement time.Time) (Analysis, error) {
+	if err := RequireAnalyticsDayCount(t.DayCount); err != nil {
+		return Analysis{}, err
+	}
 	flows, buyerFlows, excluded, err := BuyerFlows(t, settlement)
 	if err != nil {
 		return Analysis{}, err

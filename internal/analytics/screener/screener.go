@@ -12,7 +12,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 )
 
-const EngineVersion = "m3-screener-v1"
+const EngineVersion = "m3c-screener-v1"
 
 type Reason string
 
@@ -29,6 +29,7 @@ const (
 	BuyUnavailable                  Reason = "BUY_UNAVAILABLE"
 	SellUnavailable                 Reason = "SELL_UNAVAILABLE"
 	UnsupportedAnalytics            Reason = "ANALYTICS_UNSUPPORTED"
+	Thirty360Unverified             Reason = bond.Thirty360UnverifiedCode
 	CurrencyFiltered                Reason = "CURRENCY_FILTER"
 	CouponFiltered                  Reason = "COUPON_FILTER"
 	MaturityFiltered                Reason = "MATURITY_FILTER"
@@ -111,23 +112,24 @@ func DefaultFilters() Filters {
 }
 
 type Candidate struct {
-	InstrumentRef   string         `json:"instrument_ref"`
-	ISIN            string         `json:"isin,omitempty"`
-	Currency        string         `json:"currency,omitempty"`
-	CouponType      string         `json:"coupon_type,omitempty"`
-	Rating          string         `json:"rating,omitempty"`
-	GroupRef        string         `json:"group_ref,omitempty"`
-	Maturity        time.Time      `json:"maturity,omitempty"`
-	Accessible      bool           `json:"accessible"`
-	QualifiedOnly   bool           `json:"qualified_only"`
-	RequiredTests   []string       `json:"required_tests,omitempty"`
-	Trading         bool           `json:"trading"`
-	BuyAvailable    *bool          `json:"buy_available,omitempty"`
-	SellAvailable   *bool          `json:"sell_available,omitempty"`
-	LotSize         int64          `json:"lot_size,omitempty"`
-	Ask             *Quote         `json:"ask,omitempty"`
-	Bid             *Quote         `json:"bid,omitempty"`
-	Liquidity       *Liquidity     `json:"liquidity,omitempty"`
+	InstrumentRef string     `json:"instrument_ref"`
+	ISIN          string     `json:"isin,omitempty"`
+	Currency      string     `json:"currency,omitempty"`
+	CouponType    string     `json:"coupon_type,omitempty"`
+	Rating        string     `json:"rating,omitempty"`
+	GroupRef      string     `json:"group_ref,omitempty"`
+	Maturity      time.Time  `json:"maturity,omitempty"`
+	Accessible    bool       `json:"accessible"`
+	QualifiedOnly bool       `json:"qualified_only"`
+	RequiredTests []string   `json:"required_tests,omitempty"`
+	Trading       bool       `json:"trading"`
+	BuyAvailable  *bool      `json:"buy_available,omitempty"`
+	SellAvailable *bool      `json:"sell_available,omitempty"`
+	LotSize       int64      `json:"lot_size,omitempty"`
+	Ask           *Quote     `json:"ask,omitempty"`
+	Bid           *Quote     `json:"bid,omitempty"`
+	Liquidity     *Liquidity `json:"liquidity,omitempty"`
+	// Direct caller-built analyses are research inputs; owner screening uses the capture-backed convention gate.
 	Analysis        *bond.Analysis `json:"analysis,omitempty"`
 	AnalyticsReason string         `json:"analytics_reason,omitempty"`
 	BaseReasons     []Reason       `json:"base_reasons,omitempty"`

@@ -71,7 +71,7 @@ var bondPage = template.Must(template.New("bond").Parse(`<!doctype html><html la
 <p><a href="/portfolio">Portfolio</a></p><h1>Bond analysis</h1><p class="notice">Synthetic capture. This is a current-engine recalculation from archived facts, not a frozen run-stage result. No trading recommendation.</p>
 <form method="get" action="/bond"><label>ISIN <input name="isin" value="{{.ISIN}}"></label><button type="submit">Analyze</button></form>
 {{if .Error}}<p class="notice">Analysis unavailable: {{.Error}}</p>{{else if .Result}}
-{{if ne .Result.State "OK"}}<p class="notice">{{.Result.State}}: {{.Result.Reason}}</p>{{else}}
+{{if ne .Result.State "OK"}}<p class="notice">{{.Result.State}}{{if .Result.ReasonCode}} ({{.Result.ReasonCode}}){{end}}: {{.Result.Reason}}</p>{{else}}
 <p>Trade date {{.Result.TradeDate.Format "2006-01-02"}}; settlement date {{.Result.Analysis.SettlementDate.Format "2006-01-02"}}.</p>
 <p>Clean {{.Result.Analysis.CleanKopecks}} kopecks; dirty {{.Result.Analysis.DirtyKopecks}} kopecks; accrued {{.Result.Analysis.AccruedKopecks}} kopecks.</p>
 <p>YTM {{.Result.Analysis.YTM.State}} {{.Result.Analysis.YTM.Value}}; YTW {{.Result.Analysis.YTW.State}} {{.Result.Analysis.YTW.Value}}. Macaulay duration {{.Result.Analysis.MacaulayDurationYears.Value}} years.</p>

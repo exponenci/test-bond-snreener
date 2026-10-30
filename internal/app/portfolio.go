@@ -21,6 +21,8 @@ import (
 
 const PortfolioEngineVersion = "m2-portfolio-v1"
 
+const BondAnalysisEngineVersion = "m3c-bond-analysis-v1"
+
 type PortfolioReader interface {
 	LatestStatus(context.Context) (store.CycleStatus, error)
 	Capture(context.Context, string) (store.CaptureRecord, error)
@@ -57,6 +59,7 @@ type BondResult struct {
 	ISIN            string         `json:"isin"`
 	TradeDate       time.Time      `json:"trade_date,omitempty"`
 	State           string         `json:"state"`
+	ReasonCode      string         `json:"reason_code,omitempty"`
 	Reason          string         `json:"reason,omitempty"`
 	Analysis        *bond.Analysis `json:"analysis,omitempty"`
 }
@@ -329,7 +332,7 @@ func (s PortfolioService) AnalyzeBond(ctx context.Context, runID, isin string) (
 }
 
 func analyzeBondInCapture(capture store.CaptureRecord, facts []store.Fact, hash, isin string) (BondResult, error) {
-	result := BondResult{CaptureRunID: capture.Cycle.RunID, FactSetSHA256: hash, EngineVersion: PortfolioEngineVersion, DerivationState: "CURRENT_ENGINE_CAPTURE_RECALCULATION_NOT_ARCHIVED", ISIN: isin, State: "UNSUPPORTED"}
+	result := BondResult{CaptureRunID: capture.Cycle.RunID, FactSetSHA256: hash, EngineVersion: BondAnalysisEngineVersion, DerivationState: "CURRENT_ENGINE_CAPTURE_RECALCULATION_NOT_ARCHIVED", ISIN: isin, State: "UNSUPPORTED"}
 	var instrument string
 	for _, f := range facts {
 		if f.Kind == store.Identifier && strings.EqualFold(f.IdentifierType, "ISIN") && f.IdentifierValue == isin {
@@ -433,7 +436,16 @@ func analyzeBondInCapture(capture store.CaptureRecord, facts []store.Fact, hash,
 			quote = &q
 		}
 	}
-	if terms == nil || quote == nil {
+	if terms == nil {
+		result.Reason = "terms or quote unavailable"
+		return result, nil
+	}
+	if terms.DayCount == bond.Thirty360 {
+		result.ReasonCode = bond.Thirty360UnverifiedCode
+		result.Reason = bond.ErrUnverifiedThirty360.Error()
+		return result, nil
+	}
+	if quote == nil {
 		result.Reason = "terms or quote unavailable"
 		return result, nil
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/store"
@@ -57,6 +58,24 @@ func TestScreenCaptureAndTemporalSafety(t *testing.T) {
 	third, err := service.Screen(context.Background(), "", screener.DefaultFilters())
 	if err != nil || third.FactSetSHA256 != snapshot.FactSetSHA256 || third.Rows[0].Ask.PriceKopecks != 100000 {
 		t.Fatalf("future leaked: %+v %v", third, err)
+	}
+}
+
+func TestThirty360CannotEnterScreenRanking(t *testing.T) {
+	r := screenReader()
+	for i := range r.facts {
+		if r.facts[i].Kind == store.BondTerms {
+			r.facts[i].Data = []byte(`{"instrument_ref":"bond","face_kopecks":"100000","currency":"RUB","coupon_type":"FIXED","coupon_rate_bps":"1000","issue_date":"2026-01-01","maturity_date":"2027-01-01","coupon_dates":["2027-01-01"],"day_count":"30/360","business_day_convention":"UNADJUSTED","settlement_lag_business_days":0,"ex_coupon_business_days":0}`)
+		}
+	}
+	s := ScreenerService{Reader: r, Config: config.Config{DecisionHorizon: "2027-12-31", CommissionBPS: 4, EstimatedIncomeTaxBPS: 1500}}
+	snapshot, err := s.Screen(context.Background(), "", screener.DefaultFilters())
+	if err != nil || len(snapshot.Rows) != 1 {
+		t.Fatalf("screen unavailable: %+v, %v", snapshot, err)
+	}
+	row := snapshot.Rows[0]
+	if row.Eligible || row.Rank != 0 || row.ScoreBPS != nil || row.Analysis != nil || !slices.Contains(row.Reasons, screener.Thirty360Unverified) || !slices.Contains(row.Reasons, screener.UnsupportedAnalytics) || row.AnalyticsReason != bond.ErrUnverifiedThirty360.Error() {
+		t.Fatalf("unverified convention ranked: %+v", row)
 	}
 }
 

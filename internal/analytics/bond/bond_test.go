@@ -1,7 +1,9 @@
 package bond
 
 import (
+	"errors"
 	"math"
+	"math/big"
 	"testing"
 	"time"
 )
@@ -241,6 +243,39 @@ func TestLastPriceCannotBecomeExecutableYield(t *testing.T) {
 	_, err := Analyze(plain(), Quote{Side: "LAST", Convention: "CLEAN", PriceKopecks: 100000, AsOf: d("2025-01-01"), Source: "synthetic"}, d("2025-01-01"))
 	if err == nil {
 		t.Fatal("last price must not be accepted as side-specific quote")
+	}
+}
+
+func TestGenericThirty360ResearchArithmeticNeverPrices(t *testing.T) {
+	// These are outputs of the existing generic rule, not certified market coupons.
+	cases := []struct {
+		name, start, end string
+		genericDays      int64
+		couponKopecks    int64
+	}{
+		{"January to February month-end", "2027-01-31", "2027-02-28", 28, 778},
+		{"February to March month-end", "2027-02-28", "2027-03-31", 33, 917},
+		{"leap February to March month-end", "2028-02-29", "2028-03-31", 32, 889},
+		{"both day-31 boundaries", "2027-01-31", "2027-03-31", 60, 1667},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			terms := Terms{InstrumentRef: "synthetic-generic-30-360", Currency: "RUB", FaceKopecks: 100000, CouponRateBPS: 1000,
+				IssueDate: d(tc.start), MaturityDate: d(tc.end), CouponDates: []time.Time{d(tc.end)},
+				PrincipalPayments: []PrincipalPayment{{ID: "redeem", Date: d(tc.end), AmountKopecks: 100000}},
+				DayCount:          Thirty360, BusinessDayConvention: Unadjusted, Version: "research-only-v1"}
+			fraction, err := yearFraction(terms.IssueDate, terms.MaturityDate, terms.DayCount)
+			if err != nil || fraction.Cmp(big.NewRat(tc.genericDays, 360)) != 0 {
+				t.Fatalf("generic day count = %v, %v", fraction, err)
+			}
+			flows, err := CashFlows(terms)
+			if err != nil || len(flows) != 2 || flows[0].AmountKopecks != tc.couponKopecks {
+				t.Fatalf("research cash flows = %+v, %v", flows, err)
+			}
+			if _, err := Analyze(terms, Quote{Side: "ASK", Convention: "CLEAN", PriceKopecks: 100000, AsOf: d(tc.start), Source: "synthetic"}, d(tc.start)); !errors.Is(err, ErrUnverifiedThirty360) {
+				t.Fatalf("unverified variant priced: %v", err)
+			}
+		})
 	}
 }
 

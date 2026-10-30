@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/store"
@@ -327,6 +328,9 @@ func (s ScreenerService) Screen(ctx context.Context, runID string, filters scree
 				c.Analysis = result.Analysis
 			} else {
 				c.AnalyticsReason = result.Reason
+				if result.ReasonCode == bond.Thirty360UnverifiedCode {
+					c.BaseReasons = append(c.BaseReasons, screener.Thirty360Unverified)
+				}
 			}
 		}
 		if book, ok := books[ref]; ok {

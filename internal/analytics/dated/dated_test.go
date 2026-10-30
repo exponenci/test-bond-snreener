@@ -2,6 +2,7 @@ package dated
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -68,6 +69,18 @@ func TestGoldenWithinHorizonAndHash(t *testing.T) {
 	untouched, err := proof.Projection()
 	if err != nil || !untouched.Receivable[0].AccrualStart.Equal(d("2026-01-01")) {
 		t.Fatalf("returned projection mutated private proof: %+v %v", untouched, err)
+	}
+}
+
+func TestThirty360CannotEnterDatedStrategyProjection(t *testing.T) {
+	x := terms("2027-01-01")
+	x.DayCount = bond.Thirty360
+	in := fixture(x, "2026-10-29")
+	if _, err := Project(in); !errors.Is(err, bond.ErrUnverifiedThirty360) {
+		t.Fatalf("unverified convention projected: %v", err)
+	}
+	if _, err := Verify(in); !errors.Is(err, bond.ErrUnverifiedThirty360) {
+		t.Fatalf("unverified convention verified: %v", err)
 	}
 }
 

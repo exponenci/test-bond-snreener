@@ -604,7 +604,7 @@ func run(args []string, logger *slog.Logger) error {
 		if *jsonOutput {
 			return json.NewEncoder(os.Stdout).Encode(result)
 		}
-		_, err = fmt.Fprintf(os.Stdout, "Capture: %s\nISIN: %s\nState: %s\nReason: %s\nDerivation: %s\n", result.CaptureRunID, result.ISIN, result.State, result.Reason, result.DerivationState)
+		_, err = fmt.Fprintf(os.Stdout, "Capture: %s\nISIN: %s\nState: %s\nReason code: %s\nReason: %s\nDerivation: %s\n", result.CaptureRunID, result.ISIN, result.State, result.ReasonCode, result.Reason, result.DerivationState)
 		if err != nil {
 			return err
 		}

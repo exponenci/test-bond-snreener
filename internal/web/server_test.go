@@ -99,6 +99,19 @@ func TestPortfolioUnknownBasisVisibleInBrowserAndAPI(t *testing.T) {
 	}
 }
 
+func TestUnverifiedThirty360GateVisibleInBrowserAndAPI(t *testing.T) {
+	blocked := app.BondResult{CaptureRunID: "synthetic-capture", ISIN: "SYNTHETIC0001", State: "UNSUPPORTED", ReasonCode: "DAY_COUNT_30_360_UNVERIFIED", Reason: "30/360 market variant is unverified; price and yield analysis blocked"}
+	server := Server{StatePath: filepath.Join(t.TempDir(), "status.json"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), BondAnalyze: func(context.Context, string, string) (app.BondResult, error) { return blocked, nil }}
+	for _, path := range []string{"/bond?isin=SYNTHETIC0001", "/api/bond?isin=SYNTHETIC0001"} {
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		body := response.Body.String()
+		if response.Code != http.StatusOK || !strings.Contains(body, "DAY_COUNT_30_360_UNVERIFIED") || strings.Contains(body, "YTM OK") || strings.Contains(body, `"analysis":`) {
+			t.Fatalf("unverified convention route %s: %d %s", path, response.Code, body)
+		}
+	}
+}
+
 func TestScreenBrowserJSONAndCSVShareDisplayedRows(t *testing.T) {
 	snapshot := app.ScreenerSnapshot{CaptureRunID: "capture-1", CaptureAsOf: time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC), CoverageState: "SYNTHETIC_PARTIAL", InventoryCount: 2, EligibleCount: 1, Rows: []screener.Row{{Candidate: screener.Candidate{ISIN: "AAAA", InstrumentRef: "a"}, Eligible: true}, {Candidate: screener.Candidate{ISIN: "BBBB", InstrumentRef: "b"}, Reasons: []screener.Reason{screener.QuoteMissing}}}}
 	server := Server{StatePath: filepath.Join(t.TempDir(), "status.json"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Screen: func(context.Context, string, screener.Filters) (app.ScreenerSnapshot, error) { return snapshot, nil }}

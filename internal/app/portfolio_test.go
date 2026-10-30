@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/store"
 )
 
@@ -124,6 +125,19 @@ func TestBondMarketDateAndQuoteSource(t *testing.T) {
 	}
 	if result.Analysis.Quote.Side != "ASK" || result.Analysis.Quote.Source != "quote" {
 		t.Fatalf("quote provenance: %+v", result.Analysis.Quote)
+	}
+}
+
+func TestBondThirty360OwnerAnalysisGate(t *testing.T) {
+	r := fullBondReader()
+	r.facts[1].Data = []byte(`{"instrument_ref":"bond","face_kopecks":"100000","currency":"RUB","coupon_type":"FIXED","coupon_rate_bps":"1000","issue_date":"2026-01-01","maturity_date":"2027-01-01","coupon_dates":["2027-01-01"],"day_count":"30/360","business_day_convention":"UNADJUSTED","settlement_lag_business_days":0,"ex_coupon_business_days":0}`)
+	got, err := (PortfolioService{Reader: r}).AnalyzeBond(context.Background(), "capture-bond", "SYNTHETIC0001")
+	if err != nil || got.State != "UNSUPPORTED" || got.ReasonCode != bond.Thirty360UnverifiedCode || got.Analysis != nil || got.Reason != bond.ErrUnverifiedThirty360.Error() {
+		t.Fatalf("owner analysis leaked uncertified metrics: %+v, %v", got, err)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil || !strings.Contains(string(raw), `"reason_code":"DAY_COUNT_30_360_UNVERIFIED"`) || strings.Contains(string(raw), `"analysis":`) {
+		t.Fatalf("machine-readable gate missing: %s, %v", raw, err)
 	}
 }
 

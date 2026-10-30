@@ -16,7 +16,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 )
 
-const Version = "m5d-dated-projection-v1"
+const Version = "m5d-dated-projection-v2"
 
 type Pinned[T any] struct {
 	SourceRef     string          `json:"source_ref"`
@@ -311,6 +311,9 @@ func Project(in Input) (Projection, error) {
 	}
 	terms, err := in.Terms.value(in.AsOf, false)
 	if err != nil {
+		return Projection{}, err
+	}
+	if err := bond.RequireAnalyticsDayCount(terms.DayCount); err != nil {
 		return Projection{}, err
 	}
 	convention, err := in.Settlement.value(in.AsOf, false)
