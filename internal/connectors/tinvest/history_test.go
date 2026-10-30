@@ -60,6 +60,10 @@ func historyFake(t *testing.T, mutate func(account, cursor, raw string) (string,
 }
 
 func historyFakeClock(t *testing.T, mutate func(account, cursor, raw string) (string, int), token TokenSource, clock func() time.Time) (*ReadOnlyAdapter, *int) {
+	return historyFakeWithRoster(t, capabilityAccountsFixture, mutate, token, clock)
+}
+
+func historyFakeWithRoster(t *testing.T, rosterRaw string, mutate func(account, cursor, raw string) (string, int), token TokenSource, clock func() time.Time) (*ReadOnlyAdapter, *int) {
 	t.Helper()
 	requests := new(int)
 	if token == nil {
@@ -85,7 +89,7 @@ func historyFakeClock(t *testing.T, mutate func(account, cursor, raw string) (st
 			if string(fields["status"]) != `"ACCOUNT_STATUS_ALL"` {
 				t.Error("roster was not requested with ALL")
 			}
-			raw = capabilityAccountsFixture
+			raw = rosterRaw
 		case operationsPath:
 			account, e1 := requiredString(fields, "accountId")
 			if e1 != nil || string(fields["limit"]) != "100" || string(fields["withoutCommissions"]) != "false" || string(fields["withoutTrades"]) != "false" || string(fields["withoutOvernights"]) != "false" || len(fields["state"]) != 0 || len(fields["operationTypes"]) != 0 || len(fields["from"]) != 0 || len(fields["to"]) != 0 {
@@ -282,5 +286,118 @@ func TestHistoryPageAndSourceTimeBounds(t *testing.T) {
 	a, _ = historyFakeClock(t, nil, nil, clock)
 	if c, err := a.CollectHistory(context.Background(), capabilityRoster()); !errors.Is(err, ErrReadOnlyUnsafe) || c.Summary().State != "" {
 		t.Fatalf("retrieval-time inversion accepted: %+v %v", c.Summary(), err)
+	}
+	for _, tc := range []struct {
+		name      string
+		end       time.Time
+		wantError bool
+	}{
+		{"exactly-20-seconds", testNow.Add(20 * time.Second), false},
+		{"over-20-seconds", testNow.Add(20*time.Second + time.Nanosecond), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := sequenceClock(testNow, testNow.Add(time.Second), testNow.Add(2*time.Second), testNow.Add(3*time.Second), testNow.Add(4*time.Second), testNow.Add(5*time.Second), tc.end)
+			a, _ := historyFakeClock(t, nil, nil, clock)
+			capture, err := a.CollectHistory(context.Background(), capabilityRoster())
+			if tc.wantError {
+				if !errors.Is(err, ErrReadOnlyUnsafe) || capture.Summary().State != "" {
+					t.Fatalf("elapsed-time overflow published partial capture: %+v %v", capture.Summary(), err)
+				}
+			} else if err != nil || capture.Summary().State != "BOUNDED_TOKEN_VISIBLE_PAGES_COLLECTED" {
+				t.Fatalf("exact elapsed-time boundary rejected: %+v %v", capture.Summary(), err)
+			}
+		})
+	}
+}
+
+func historySizedPage(account, nextCursor string, targetBytes int) string {
+	base := historyRow(account, "sized-op", "OPERATION_TYPE_COUPON", "OPERATION_STATE_EXECUTED", `,"description":""`)
+	var envelope string
+	if nextCursor == "" {
+		envelope = fmt.Sprintf(`{"hasNext":false,"items":[%s]}`, base)
+	} else {
+		envelope = fmt.Sprintf(`{"hasNext":true,"nextCursor":%q,"items":[%s]}`, nextCursor, base)
+	}
+	return strings.Replace(envelope, `"description":""`, `"description":"`+strings.Repeat("x", targetBytes-len(envelope))+`"`, 1)
+}
+
+func TestHistoryAggregateByteBoundary(t *testing.T) {
+	otherBytes := len(capabilityAccountsFixture) + len(historyFixture("account-b", "")) + len(historyFixture("account-c", ""))
+	lastSize := maxHistoryRawBytes - otherBytes - 3*maxResponseBytes
+	if lastSize <= 0 || lastSize > maxResponseBytes {
+		t.Fatal("invalid aggregate boundary fixture")
+	}
+	for _, tc := range []struct {
+		name      string
+		extraByte bool
+		wantError bool
+	}{
+		{"exactly-at-limit", false, false},
+		{"one-byte-over-limit", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, requests := historyFake(t, func(account, cursor, raw string) (string, int) {
+				if account == "account-a" {
+					page := 0
+					if cursor != "" {
+						if _, err := fmt.Sscanf(cursor, "page-%d", &page); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if page < 3 {
+						return historySizedPage(account, fmt.Sprintf("page-%d", page+1), maxResponseBytes), 200
+					}
+					if page == 3 {
+						return historySizedPage(account, "", lastSize), 200
+					}
+					t.Fatalf("unexpected page %d", page)
+				}
+				if account == "account-c" && tc.extraByte {
+					return raw + " ", 200
+				}
+				return raw, 200
+			}, nil)
+			capture, err := a.CollectHistory(context.Background(), capabilityRoster())
+			if tc.wantError {
+				if !errors.Is(err, ErrReadOnlyUnsafe) || capture.Summary().State != "" {
+					t.Fatalf("aggregate overflow published partial capture: %+v %v", capture.Summary(), err)
+				}
+			} else if err != nil || capture.Summary().OperationPageCount != 6 || len(capture.pages) != 7 {
+				t.Fatalf("exact aggregate boundary rejected: %+v %v", capture.Summary(), err)
+			} else {
+				total := 0
+				for _, page := range capture.pages {
+					total += len(page.RawCopy())
+				}
+				if total != maxHistoryRawBytes {
+					t.Fatalf("wrong raw byte total: %d", total)
+				}
+			}
+			if *requests != 7 {
+				t.Fatalf("unexpected request count: %d", *requests)
+			}
+		})
+	}
+}
+
+func TestHistoryAggregatePageBoundary(t *testing.T) {
+	rosterRaw := strings.Replace(capabilityAccountsFixture, `,{"id":"other-iis"`, `,{"id":"account-d","type":"ACCOUNT_TYPE_TINKOFF","status":"ACCOUNT_STATUS_OPEN","accessLevel":"ACCOUNT_ACCESS_LEVEL_READ_ONLY"},{"id":"other-iis"`, 1)
+	roster := CapabilityRoster{ExpectedOpenIDs: []string{"account-a", "account-b", "account-d"}, ExpectedClosedIDs: []string{"account-c"}}
+	a, requests := historyFakeWithRoster(t, rosterRaw, func(account, cursor, _ string) (string, int) {
+		page := 0
+		if cursor != "" {
+			if _, err := fmt.Sscanf(cursor, "page-%d", &page); err != nil {
+				t.Fatal(err)
+			}
+		}
+		row := historyRow(account, "page-op", "OPERATION_TYPE_COUPON", "OPERATION_STATE_EXECUTED", "")
+		if page == maxHistoryPerAccount-1 {
+			return fmt.Sprintf(`{"hasNext":false,"items":[%s]}`, row), 200
+		}
+		return fmt.Sprintf(`{"hasNext":true,"nextCursor":"page-%d","items":[%s]}`, page+1, row), 200
+	}, nil, func() time.Time { return testNow })
+	capture, err := a.CollectHistory(context.Background(), roster)
+	if !errors.Is(err, ErrReadOnlyUnsafe) || capture.Summary().State != "" || *requests != maxHistoryPages {
+		t.Fatalf("128-page boundary published partial capture: %+v requests=%d err=%v", capture.Summary(), *requests, err)
 	}
 }
