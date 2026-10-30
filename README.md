@@ -139,6 +139,8 @@ M1j adds an unactivated, fake-transport historical-operations contract for an ex
 
 M1l adds a private fake-transport-only, same-process in-memory checkpoint/resume exercise for that history contract. It rechecks the roster after interruption, preserves raw-page hashes and retrieval-time correction visibility, and fails closed on partial, changed or stale fixture responses. This is neither durable owner-history capture nor an atomic provider snapshot; no owner-facing route or plaintext persistence is added. See [M1l guarded history sequence](docs/m1l-guarded-history-sequence.md).
 
+M1m adds a separate, explicitly opt-in `bondctl sandbox-probe` command for **one read-only sandbox account-list request**. It pins the sandbox HTTPS host, emits only status/count/schema-presence diagnostics, and never enters the owner analysis, archive, browser, or recommendation path. Development tests use mock tokens and fake transport; a real call has not yet been made. See [M1m sandbox read probe](docs/m1m-sandbox-read-probe.md).
+
 Local development uses native Go and PostgreSQL tools; Docker and Docker Compose are unavailable on this computer. From the repository root, the current mock commands are:
 
 ```sh
