@@ -85,6 +85,32 @@ func TestExpiryRevocationCorrectionAndNoLeak(t *testing.T) {
 	}
 }
 
+func TestCorrectionEffectiveBoundary(t *testing.T) {
+	j := SyntheticFixture()
+	j.Events = append(j.Events,
+		Event{ID: "r-future-correct", Kind: Correct, TargetID: "p-conflict-b", Reviewer: "SYNTHETIC_REVIEWER", ReviewerKind: "SYNTHETIC_HUMAN", RecordedAt: fixtureTime(32), EffectiveAt: fixtureTime(36)},
+		Event{ID: "p-future-replacement", Kind: Propose, SupersedesID: "p-conflict-b", InstrumentRef: "SYNTH-BOND-CONFLICT", IssuerRef: "SYNTH-ISSUER-GAMMA", Signal: "SEVERE_RISK", Evidence: fixtureEvidence("Invented corrected mapping with future effect.", 33), RecordedAt: fixtureTime(34), EffectiveAt: fixtureTime(37)},
+	)
+	for _, tc := range []struct {
+		day      int
+		state    string
+		evidence int
+	}{
+		{35, "CONFLICT_BLOCK", 2},
+		{36, "PENDING_REVIEW_BLOCK", 2},
+		{37, "PENDING_REVIEW_BLOCK", 3},
+	} {
+		got := stateFor(t, j, tc.day, "SYNTH-BOND-CONFLICT")
+		if got.State != tc.state || len(got.EvidenceIDs) != tc.evidence {
+			t.Fatalf("day %d: %+v", tc.day, got)
+		}
+	}
+	j.Events[len(j.Events)-1].EffectiveAt = fixtureTime(35)
+	if err := j.Validate(); err == nil {
+		t.Fatal("replacement effective before correction was accepted")
+	}
+}
+
 func TestVisibleLineageHashIgnoresFutureEvents(t *testing.T) {
 	j := SyntheticFixture()
 	r1, err := j.Project(fixtureTime(31), []string{"SYNTH-BOND-ALPHA"})

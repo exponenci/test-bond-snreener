@@ -82,6 +82,7 @@ func (j Journal) Validate() error {
 	ids := map[string]Event{}
 	reviewState := map[string]Kind{}
 	reviewTime := map[string]time.Time{}
+	reviewEffective := map[string]time.Time{}
 	for _, e := range j.Events {
 		if e.ID == "" || !validUTC(e.RecordedAt) || !validUTC(e.EffectiveAt) {
 			return fmt.Errorf("invalid event identity or chronology: %s", e.ID)
@@ -101,7 +102,7 @@ func (j Journal) Validate() error {
 			}
 			if e.SupersedesID != "" {
 				old, ok := ids[e.SupersedesID]
-				if !ok || old.Kind != Propose || old.InstrumentRef != e.InstrumentRef || reviewState[e.SupersedesID] != Correct || !e.RecordedAt.After(reviewTime[e.SupersedesID]) {
+				if !ok || old.Kind != Propose || old.InstrumentRef != e.InstrumentRef || reviewState[e.SupersedesID] != Correct || !e.RecordedAt.After(reviewTime[e.SupersedesID]) || e.EffectiveAt.Before(reviewEffective[e.SupersedesID]) {
 					return fmt.Errorf("invalid correction lineage: %s", e.ID)
 				}
 			}
@@ -118,6 +119,7 @@ func (j Journal) Validate() error {
 			}
 			reviewState[e.TargetID] = e.Kind
 			reviewTime[e.TargetID] = e.RecordedAt
+			reviewEffective[e.TargetID] = e.EffectiveAt
 		default:
 			return fmt.Errorf("unknown event kind: %s", e.ID)
 		}
