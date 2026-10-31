@@ -24,6 +24,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/analytics/fundcash"
 	"github.com/sigaziev/bond-screener/internal/analytics/optimizer"
+	"github.com/sigaziev/bond-screener/internal/analytics/policyvariants"
 	"github.com/sigaziev/bond-screener/internal/analytics/replay"
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/app"
@@ -48,7 +49,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|risk-review-demo|fund-cash-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|risk-review-demo|fund-cash-demo|policy-variants-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if command == "sandbox-probe" {
@@ -151,6 +152,34 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		for _, result := range report.Scenarios {
 			if _, err = fmt.Fprintf(os.Stdout, "NAV %d.%02d RUB; fund share %d bp; state %s; purchase gross %d.%02d RUB; hypothetical exit gross %d.%02d RUB; cash after buy %d.%02d RUB; interim/terminal stress %d.%02d/%d.%02d RUB; tax cases %v; reasons %v\n", result.NAVKopecks/100, result.NAVKopecks%100, result.AllocationBPS, result.State, result.CapitalKopecks/100, result.CapitalKopecks%100, result.FundGrossProceedsKopecks/100, result.FundGrossProceedsKopecks%100, result.PostBuyCashKopecks/100, result.PostBuyCashKopecks%100, result.InterimStressLossKopecks/100, result.InterimStressLossKopecks%100, result.TerminalStressLossKopecks/100, result.TerminalStressLossKopecks%100, result.TaxCases, result.ReasonCodes); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if command == "policy-variants-demo" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" || *leftRunID != "" || *rightRunID != "" {
+			return errors.New("policy-variants-demo requires native mock mode, -synthetic-fixture, and no run ID")
+		}
+		report, err := policyvariants.BuildSyntheticReport()
+		if err != nil {
+			return err
+		}
+		logger.Info("synthetic_policy_variants_completed", "version", report.Version, "variant_count", len(report.Results))
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(report)
+		}
+		if _, err := fmt.Fprintln(os.Stdout, "Invented policy tradeoffs at 300k and 1.5m RUB. 5% modeled stress is fixed; 15% tax is planning and 17% hypothetical. No real market data, approved policy, recommendation, or order."); err != nil {
+			return err
+		}
+		metric := func(value *int64) string {
+			if value == nil {
+				return "UNPRICED"
+			}
+			return fmt.Sprintf("%d", *value)
+		}
+		for _, r := range report.Results {
+			if _, err := fmt.Fprintf(os.Stdout, "NAV %d kopecks | %s | cash %d | duration %d bp-years | interim/terminal loss %s/%s of cap %d | entry turnover %d | invented OFZ increment %d | tax ranking reversal %t | 15%% improvement %s %s %v | 17%% improvement %s %s %v | hypothetical proposal gate %s %v | input %s\n", r.NAVKopecks, r.Variant.Name, r.PostBuyCashKopecks, r.WeightedDurationBPSYears, metric(r.InterimStressLossKopecks), metric(r.TerminalStressLossKopecks), r.StressCapKopecks, r.EntryTurnoverKopecks, r.OFZAlternativeIncrementKopecks, r.TaxRankingReversal, metric(r.TaxCases[0].ImprovementVsOFZKopecks), r.TaxCases[0].ResearchState, r.TaxCases[0].ReasonCodes, metric(r.TaxCases[1].ImprovementVsOFZKopecks), r.TaxCases[1].ResearchState, r.TaxCases[1].ReasonCodes, r.TaxCases[0].ProposalGateState, r.TaxCases[0].ProposalReasonCodes, r.InputSHA256); err != nil {
 				return err
 			}
 		}

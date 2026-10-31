@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// Versioned research schema; no state authorizes a live proposal or order.
+message SyntheticPolicyVariant {
+  string name = 1;
+  int64 cash_floor_bps = 2;
+  int64 issue_limit_bps = 3;
+  int64 group_limit_bps = 4;
+  int64 duration_limit_bps_years = 5;
+  int64 max_exit_days = 6;
+  int64 max_participation_bps = 7;
+  int64 research_max_quote_age_seconds = 8;
+  int64 min_net_improvement_kopecks = 9;
+}
+
+message SyntheticPolicyTaxCase {
+  int64 rate_bps = 1;
+  optional int64 estimated_tax_kopecks = 2;
+  optional int64 increment_vs_cash_kopecks = 3;
+  optional int64 improvement_vs_ofz_kopecks = 4;
+  string research_state = 5;
+  string proposal_gate_state = 6;
+  repeated string reason_codes = 7;
+  repeated string proposal_reason_codes = 8;
+}
+
+message SyntheticPolicyVariantResult {
+  string version = 1;
+  string input_sha256 = 2;
+  string result_sha256 = 3;
+  bool synthetic = 4;
+  bool recommendation_allowed = 5;
+  bool orders_allowed = 6;
+  SyntheticPolicyVariant variant = 7;
+  string as_of = 8;
+  string horizon = 9;
+  string quote_published_at = 10;
+  string quote_at = 11;
+  string quote_retrieved_at = 12;
+  string quote_ref = 13;
+  int64 nav_kopecks = 14;
+  int64 candidate_cost_kopecks = 15;
+  int64 candidate_receipts_kopecks = 16;
+  string candidate_maturity = 17;
+  int64 ofz_alternative_increment_kopecks = 18;
+  int64 post_buy_cash_kopecks = 19;
+  int64 buy_fee_kopecks = 20;
+  int64 forced_exit_fee_kopecks = 21;
+  int64 entry_turnover_kopecks = 22;
+  int64 stress_cap_kopecks = 23;
+  optional int64 interim_stress_loss_kopecks = 24;
+  optional int64 terminal_stress_loss_kopecks = 25;
+  int64 weighted_duration_bps_years = 26;
+  bool tax_ranking_reversal = 27;
+  repeated SyntheticPolicyTaxCase tax_cases = 28;
+  repeated string alternatives = 29;
+}
+
+message SyntheticPolicyVariantReport {
+  string version = 1;
+  string report_sha256 = 2;
+  bool synthetic = 3;
+  bool recommendation_allowed = 4;
+  bool orders_allowed = 5;
+  string scenario_label = 6;
+  repeated SyntheticPolicyVariantResult results = 7;
+}
