@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
+	"github.com/sigaziev/bond-screener/internal/policy/ownerprofile"
 )
 
-const EngineVersion = "m3c-screener-v1"
+const EngineVersion = "m3d-screener-v1"
 
 type Reason string
 
@@ -24,6 +25,7 @@ const (
 	CoverageUnverified              Reason = "INVENTORY_COVERAGE_UNVERIFIED"
 	Inaccessible                    Reason = "ACCOUNT_ACCESS_UNAVAILABLE"
 	QualifiedUnknown                Reason = "QUALIFICATION_UNVERIFIED"
+	QualifiedForbidden              Reason = "QUALIFIED_ONLY_NON_QUALIFIED_OWNER"
 	RequiredTestUnknown             Reason = "REQUIRED_TEST_UNVERIFIED"
 	TradingUnavailable              Reason = "TRADING_UNAVAILABLE"
 	BuyUnavailable                  Reason = "BUY_UNAVAILABLE"
@@ -185,6 +187,7 @@ type Input struct {
 	Candidates          []Candidate
 	Curve               []CurvePoint
 	PortfolioReconciled bool
+	InvestorClass       string
 }
 
 func add(row *Row, reason Reason) {
@@ -284,7 +287,11 @@ func Evaluate(in Input) ([]Row, error) {
 			add(&row, Inaccessible)
 		}
 		if candidate.QualifiedOnly {
-			add(&row, QualifiedUnknown)
+			if in.InvestorClass == ownerprofile.NonQualified {
+				add(&row, QualifiedForbidden)
+			} else {
+				add(&row, QualifiedUnknown)
+			}
 		}
 		if len(candidate.RequiredTests) > 0 {
 			add(&row, RequiredTestUnknown)

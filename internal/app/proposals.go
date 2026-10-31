@@ -16,7 +16,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/policy/proposal"
 )
 
-const ProposalPreviewVersion = "m5-proposal-preview-v2"
+const ProposalPreviewVersion = "m5-proposal-preview-v3"
 
 // ProposalService exposes the current decision gates without turning a screen hit into an order.
 type ProposalService struct {
@@ -128,6 +128,12 @@ func BuildProposalPreview(portfolio PortfolioSnapshot, screen ScreenerSnapshot, 
 	if screen.CaptureRunID != portfolio.CaptureRunID || screen.AnalysisInputSHA256 == "" {
 		r.Gaps = append(r.Gaps, "MARKET_SCREEN_UNAVAILABLE")
 	} else {
+		if !screen.OwnerProfile.OwnerReady {
+			r.Gaps = append(r.Gaps, screen.OwnerProfile.Reasons...)
+			if len(screen.OwnerProfile.Reasons) == 0 {
+				r.Gaps = append(r.Gaps, "OWNER_PROFILE_UNAVAILABLE")
+			}
+		}
 		if screen.DecisionHorizon != horizon {
 			r.Gaps = append(r.Gaps, "SCREEN_HORIZON_MISMATCH")
 		}

@@ -1,11 +1,16 @@
 package app
 
 import (
+	"context"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/sigaziev/bond-screener/internal/analytics/screener"
+	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/ledger"
+	"github.com/sigaziev/bond-screener/internal/policy/proposal"
 )
 
 func TestProposalPreviewAbstainsAndHashesDeterministically(t *testing.T) {
@@ -55,5 +60,23 @@ func TestProposalPreviewAbstainsAndHashesDeterministically(t *testing.T) {
 	}
 	if !seenLater {
 		t.Fatal("later report not marked non-historical")
+	}
+}
+
+func TestOwnerProfileGapsReachProposalWithoutChangingQuoteGates(t *testing.T) {
+	screen, err := (ScreenerService{Reader: screenReader(), Config: config.Config{DecisionHorizon: "2027-12-31", CommissionBPS: 4, EstimatedIncomeTaxBPS: 1500}}).Screen(context.Background(), "", screener.DefaultFilters())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(screen.OwnerProfile.Reasons, "ACCOUNT_ROSTER_UNVERIFIED") || !slices.Contains(screen.OwnerProfile.Reasons, "ACCOUNT_HISTORY_INCOMPLETE") || !slices.Contains(screen.OwnerProfile.Reasons, "OPENING_BASIS_UNVERIFIED") {
+		t.Fatalf("owner readiness understated %+v", screen.OwnerProfile)
+	}
+	portfolio := PortfolioSnapshot{CaptureRunID: screen.CaptureRunID, CaptureAsOf: screen.CaptureAsOf, CaptureInputSHA256: screen.CaptureInputSHA256, AnalysisInputSHA256: "synthetic-portfolio-hash", Synthetic: true, Report: ledger.Report{Reconciled: false}}
+	preview, err := BuildProposalPreview(portfolio, screen, DossierIndex{}, "2027-12-31", nil)
+	if err != nil || preview.State != "ABSTAIN" || preview.RecommendationsAllowed || preview.OrdersAllowed || !slices.Contains(preview.Gaps, "ACCOUNT_ROSTER_UNVERIFIED") || !slices.Contains(preview.Gaps, "ACCOUNT_HISTORY_INCOMPLETE") {
+		t.Fatalf("owner gap bypass %+v %v", preview, err)
+	}
+	if screener.DefaultFilters().MaxQuoteAgeSeconds != 3600 || proposal.ConservativeLimits().MaxQuoteAgeSeconds != 300 {
+		t.Fatal("research or proposal quote gate drifted")
 	}
 }

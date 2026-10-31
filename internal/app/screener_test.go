@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/csv"
 	"fmt"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/config"
+	"github.com/sigaziev/bond-screener/internal/policy/ownerprofile"
 	"github.com/sigaziev/bond-screener/internal/store"
 )
 
@@ -58,6 +60,37 @@ func TestScreenCaptureAndTemporalSafety(t *testing.T) {
 	third, err := service.Screen(context.Background(), "", screener.DefaultFilters())
 	if err != nil || third.FactSetSHA256 != snapshot.FactSetSHA256 || third.Rows[0].Ask.PriceKopecks != 100000 {
 		t.Fatalf("future leaked: %+v %v", third, err)
+	}
+}
+
+func TestOwnerEligibilityIsExplicitButReadOnly(t *testing.T) {
+	cases := []struct {
+		name          string
+		qualification string
+		tests         []string
+		want          screener.Reason
+	}{
+		{"qualified-only", "QUALIFIED", nil, screener.QualifiedForbidden},
+		{"required investor test", "NONE", []string{"test-1"}, screener.RequiredTestUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := screenReader()
+			for i := range r.facts {
+				if r.facts[i].Kind == store.BondUniverse {
+					r.facts[i].Data, _ = json.Marshal(map[string]any{"instrument_ref": "bond", "accessible_account_refs": []string{"a"}, "required_qualification": tc.qualification, "trading_status": "TRADING", "venue": "MOEX", "buy_available": true, "sell_available": true, "required_tests": tc.tests})
+				}
+			}
+			s := ScreenerService{Reader: r, Config: config.Config{DecisionHorizon: "2027-12-31", CommissionBPS: 4, EstimatedIncomeTaxBPS: 1500}}
+			snapshot, err := s.Screen(context.Background(), "", screener.DefaultFilters())
+			if err != nil || len(snapshot.Rows) != 1 {
+				t.Fatalf("screen %+v %v", snapshot, err)
+			}
+			row := snapshot.Rows[0]
+			if row.Eligible || !slices.Contains(row.Reasons, tc.want) || snapshot.OwnerProfile.InvestorClass != ownerprofile.NonQualified || snapshot.OwnerProfile.OwnerReady || snapshot.RecommendationsAllowed {
+				t.Fatalf("unsafe eligibility %+v profile %+v", row, snapshot.OwnerProfile)
+			}
+		})
 	}
 }
 

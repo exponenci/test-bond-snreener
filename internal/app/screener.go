@@ -15,6 +15,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
 	"github.com/sigaziev/bond-screener/internal/config"
+	"github.com/sigaziev/bond-screener/internal/policy/ownerprofile"
 	"github.com/sigaziev/bond-screener/internal/store"
 )
 
@@ -24,28 +25,29 @@ type ScreenerService struct {
 }
 
 type ScreenerSnapshot struct {
-	CaptureRunID           string           `json:"capture_run_id"`
-	CaptureAsOf            time.Time        `json:"capture_as_of"`
-	CaptureInputSHA256     string           `json:"capture_input_sha256"`
-	CaptureConfigSHA256    string           `json:"capture_config_sha256"`
-	FactSetSHA256          string           `json:"fact_set_sha256"`
-	AnalysisInputSHA256    string           `json:"analysis_input_sha256"`
-	ViewInputSHA256        string           `json:"view_input_sha256,omitempty"`
-	EngineVersion          string           `json:"engine_version"`
-	DecisionHorizon        string           `json:"decision_horizon"`
-	CommissionBPS          int64            `json:"commission_bps"`
-	EstimatedCouponTaxBPS  int64            `json:"estimated_coupon_tax_bps"`
-	AssumptionState        string           `json:"assumption_state"`
-	HistoricalAsOfOnly     bool             `json:"historical_as_of_only"`
-	Synthetic              bool             `json:"synthetic"`
-	CoverageState          string           `json:"coverage_state"`
-	CoverageLimitations    []string         `json:"coverage_limitations"`
-	InventoryCount         int              `json:"inventory_count"`
-	EligibleCount          int              `json:"eligible_count"`
-	RecommendationsAllowed bool             `json:"recommendations_allowed"`
-	PortfolioRateRiskState string           `json:"portfolio_rate_risk_state"`
-	Filters                screener.Filters `json:"filters"`
-	Rows                   []screener.Row   `json:"rows"`
+	CaptureRunID           string              `json:"capture_run_id"`
+	CaptureAsOf            time.Time           `json:"capture_as_of"`
+	CaptureInputSHA256     string              `json:"capture_input_sha256"`
+	CaptureConfigSHA256    string              `json:"capture_config_sha256"`
+	FactSetSHA256          string              `json:"fact_set_sha256"`
+	AnalysisInputSHA256    string              `json:"analysis_input_sha256"`
+	ViewInputSHA256        string              `json:"view_input_sha256,omitempty"`
+	EngineVersion          string              `json:"engine_version"`
+	DecisionHorizon        string              `json:"decision_horizon"`
+	CommissionBPS          int64               `json:"commission_bps"`
+	EstimatedCouponTaxBPS  int64               `json:"estimated_coupon_tax_bps"`
+	AssumptionState        string              `json:"assumption_state"`
+	HistoricalAsOfOnly     bool                `json:"historical_as_of_only"`
+	Synthetic              bool                `json:"synthetic"`
+	CoverageState          string              `json:"coverage_state"`
+	CoverageLimitations    []string            `json:"coverage_limitations"`
+	InventoryCount         int                 `json:"inventory_count"`
+	EligibleCount          int                 `json:"eligible_count"`
+	RecommendationsAllowed bool                `json:"recommendations_allowed"`
+	OwnerProfile           ownerprofile.Result `json:"owner_profile"`
+	PortfolioRateRiskState string              `json:"portfolio_rate_risk_state"`
+	Filters                screener.Filters    `json:"filters"`
+	Rows                   []screener.Row      `json:"rows"`
 }
 
 type bookFact struct {
@@ -90,12 +92,30 @@ func (s ScreenerService) Screen(ctx context.Context, runID string, filters scree
 		return ScreenerSnapshot{}, err
 	}
 	snapshot := ScreenerSnapshot{CaptureRunID: capture.Cycle.RunID, CaptureAsOf: capture.Cycle.AsOf, CaptureInputSHA256: capture.InputSHA256, CaptureConfigSHA256: capture.ConfigSHA256, FactSetSHA256: hash, EngineVersion: screener.EngineVersion, DecisionHorizon: s.Config.DecisionHorizon, CommissionBPS: s.Config.CommissionBPS, EstimatedCouponTaxBPS: s.Config.EstimatedIncomeTaxBPS, AssumptionState: "CURRENT_CONFIG_RESCREEN_NOT_HISTORICAL_POLICY_REPLAY", HistoricalAsOfOnly: true, Synthetic: capture.Cycle.Mode == "mock", CoverageState: "UNKNOWN", CoverageLimitations: []string{"no complete live universe coverage has been verified"}, PortfolioRateRiskState: "UNAVAILABLE_UNRECONCILED", Filters: filters, Rows: []screener.Row{}, RecommendationsAllowed: false}
+	profileAccounts := []ownerprofile.Account{}
+	for _, f := range facts {
+		if f.Kind != store.Account {
+			continue
+		}
+		var raw struct {
+			Type                  string `json:"type"`
+			SameTaxPersonVerified bool   `json:"same_tax_person_verified"`
+			HistoryComplete       bool   `json:"history_complete"`
+			OpeningBasisVerified  bool   `json:"opening_basis_verified"`
+		}
+		if err := json.Unmarshal(f.Data, &raw); err != nil {
+			return ScreenerSnapshot{}, errors.New("invalid owner account evidence")
+		}
+		profileAccounts = append(profileAccounts, ownerprofile.Account{Ref: f.EntityKey, Type: raw.Type, SameTaxPersonVerified: raw.SameTaxPersonVerified, HistoryComplete: raw.HistoryComplete, OpeningBasisVerified: raw.OpeningBasisVerified})
+	}
+	snapshot.OwnerProfile = ownerprofile.Assess(ownerprofile.Input{InvestorClass: ownerprofile.NonQualified, AccountType: ownerprofile.Ordinary, OneTaxPerson: true, Accounts: profileAccounts, Synthetic: snapshot.Synthetic})
 	inputBytes, err := json.Marshal(struct {
 		RunID, CaptureInputHash, FactHash, Engine, Horizon string
 		AsOf                                               time.Time
 		CommissionBPS, TaxBPS                              int64
 		Filters                                            screener.Filters
-	}{capture.Cycle.RunID, capture.InputSHA256, hash, screener.EngineVersion, s.Config.DecisionHorizon, capture.Cycle.AsOf, s.Config.CommissionBPS, s.Config.EstimatedIncomeTaxBPS, filters})
+		OwnerProfile                                       ownerprofile.Result
+	}{capture.Cycle.RunID, capture.InputSHA256, hash, screener.EngineVersion, s.Config.DecisionHorizon, capture.Cycle.AsOf, s.Config.CommissionBPS, s.Config.EstimatedIncomeTaxBPS, filters, snapshot.OwnerProfile})
 	if err != nil {
 		return ScreenerSnapshot{}, err
 	}
@@ -375,7 +395,7 @@ func (s ScreenerService) Screen(ctx context.Context, runID string, filters scree
 		}
 		candidates = append(candidates, c)
 	}
-	rows, err := screener.Evaluate(screener.Input{AsOf: capture.Cycle.AsOf, Horizon: horizon, CommissionBPS: s.Config.CommissionBPS, IncomeTaxBPS: s.Config.EstimatedIncomeTaxBPS, Filters: filters, Candidates: candidates, Curve: curve, PortfolioReconciled: false})
+	rows, err := screener.Evaluate(screener.Input{AsOf: capture.Cycle.AsOf, Horizon: horizon, CommissionBPS: s.Config.CommissionBPS, IncomeTaxBPS: s.Config.EstimatedIncomeTaxBPS, Filters: filters, Candidates: candidates, Curve: curve, PortfolioReconciled: false, InvestorClass: snapshot.OwnerProfile.InvestorClass})
 	if err != nil {
 		return ScreenerSnapshot{}, err
 	}

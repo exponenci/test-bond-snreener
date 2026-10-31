@@ -93,6 +93,8 @@ M3b adds a bounded, sealed **offline synthetic** BASE/ALL catalog projection and
 
 M3c blocks generic `30/360` from owner-facing bond prices/yields, screener ranking and dated strategy inputs because its market variant has not been verified. A stable `DAY_COUNT_30_360_UNVERIFIED` code identifies the exclusion; lower-level arithmetic remains research-only. No market variant or live-term certification is implied.
 
+M3d adds a versioned synthetic owner-profile gate: qualified-only inventory stays visible but explicitly ineligible for the non-qualified owner, and investor tests remain unverified. Unknown exact account roster, history, and opening basis appear as proposal gaps; no live recommendation is enabled. See [M3d owner profile and eligibility](docs/m3d-owner-profile-eligibility.md).
+
 M3 adds a six-bond **partial synthetic** universe, order-book/liquidity and curve facts, a capture-pinned deterministic screen, reason codes, and CLI/browser/CSV views. See [M3 universe and screener operation](docs/m3-universe-and-screening.md). This is research only: it neither proves live market coverage nor enables recommendations.
 
 M4b adds a library-only, in-memory **synthetic research rights and correction journal**. It tests exact purpose-scoped source grants, retained policy/artifact bytes, explicit search gaps, and dated claim corrections without changing live HTTPS acquisition or creating an owner decision path. Every projection remains non-decision-ready. See [M4b synthetic research journal](docs/m4b-synthetic-research-journal.md).
