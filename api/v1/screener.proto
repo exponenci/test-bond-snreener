@@ -28,6 +28,19 @@ message ScreenerSnapshot {
   int64 estimated_coupon_tax_bps = 20;
   string assumption_state = 21;
   bool historical_as_of_only = 22;
+  OwnerProfileAssessment owner_profile = 23;
+}
+
+// Owner declarations and evidence gates; account references are deliberately omitted.
+message OwnerProfileAssessment {
+  string version = 1;
+  string investor_class = 2;
+  string account_type = 3;
+  bool one_tax_person = 4;
+  int32 account_count = 5;
+  bool synthetic = 6;
+  bool owner_ready = 7;
+  repeated string reasons = 8;
 }
 
 message ScreenerFilters {
