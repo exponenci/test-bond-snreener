@@ -46,6 +46,8 @@ A snapshot is decision-ready only when:
 
 Differences create a visible incident and block affected recommendations. Corrections append records; they do not rewrite raw history.
 
+The owner has confirmed that only ordinary brokerage accounts belonging to the same tax person are in the current investment-portfolio scope. This fixes the account *type* and tax-person boundary, not the exact open/closed roster or an opening basis. The owner's expectation that a future read-only token can retrieve history since November 2025 is a capability hypothesis. Earliest available operations, closed-account coverage, transfers, basis and completeness must be observed and reconciled against broker reports or other dated opening evidence before a live ledger can be decision-ready. External work/bank funds are outside portfolio NAV, while uncommitted brokerage cash remains part of the account reconciliation.
+
 The fixed-rate accounting baseline pins one completed capture run and hashes its selected canonical fact IDs. Synthetic owner-report previews add exact-file hashes and retrieval time. A later report cannot become evidence available at the earlier capture time. Persisted synthetic portfolio analyses are append-only; live owner-report bytes require an encrypted retention design before ingestion.
 
 ## Provider spike: Phase 0

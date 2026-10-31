@@ -29,6 +29,8 @@ Numeric thresholds are set before evaluation from the owner's risk policy and sa
 
 Initial production output is a proposed order only. A proposal includes account, instrument UID, side, lots, limit price, maximum slippage, validity, rationale, input snapshot, and approval expiry. Immediately before submission, revalidate account state, trading status, quote freshness, lot size, cash/quantity, pending orders, investor eligibility, limits, and material new evidence.
 
+The owner's request to compare limit and market orders is future research, not authorization to submit either. The initial human-reviewed proposal contract remains limit-priced. Market orders would need a separately reviewed policy for price uncertainty, depth, slippage and exceptional conditions, in addition to the promotion and authorization gates below. A tentative one-hour research freshness preference cannot substitute for pre-submission quote/depth validation. Remote browser access likewise remains disabled until authentication, host and secret handling are approved.
+
 If broker submission is later enabled, use a stable idempotency key and persist intent before calling the broker. States are `PROPOSED`, `APPROVED`, `SUBMITTING`, `OPEN`, `PARTIAL`, `FILLED`, `CANCELLED`, `REJECTED`, and `UNKNOWN`. Timeouts produce `UNKNOWN` and reconciliation, never blind retry. Partial fills update the portfolio before any replacement order. A global kill switch disables submission without disabling observation and reconciliation.
 
 ## Operations

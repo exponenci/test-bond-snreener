@@ -57,6 +57,8 @@ The model receives a bounded evidence pack, deterministic analytics, policy resu
 
 The output parser rejects uncited material facts, unknown instruments, invalid actions, inconsistent units, and policy overrides. A post-model validator recalculates every numeric assertion it can and attaches the final policy decision. Low evidence coverage or model failure yields `WATCH`/abstain, not a forced trade.
 
+The owner's expectation that an AI provider may need to store documents to process them does not grant permission to upload issuer artifacts or portfolio information. Before any external model receives data, specify exactly which fields and documents may leave the machine, destination/provider and region, permitted source rights, provider retention/deletion terms, and owner consent. Until then, keep external document transmission disabled and use only the synthetic mock-model path.
+
 ## Evaluation
 
 Maintain a versioned set of historical dossiers and expert-reviewed cases, including defaults, restructurings, false alarms, quiet healthy issuers, and the acceptance scenarios from `draft.md`. Evaluate citation entailment, fact accuracy, temporal leakage, contradiction detection, recommendation stability, abstention quality, and sensitivity to irrelevant or malicious text.
