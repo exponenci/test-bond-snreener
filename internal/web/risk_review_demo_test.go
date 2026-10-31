@@ -32,12 +32,12 @@ func TestRiskReviewBrowserReadOnlyAndGuarded(t *testing.T) {
 	r := httptest.NewRecorder()
 	h.ServeHTTP(r, httptest.NewRequest(http.MethodGet, "/api/risk-review-demo?synthetic_fixture=1", nil))
 	var report riskreview.Report
-	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &report) != nil || len(report.Entries) != 4 || !report.Entries[0].BuyBlocked {
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &report) != nil || len(report.Entries) != 4 || len(report.Events) != 5 || !report.Entries[0].BuyBlocked {
 		t.Fatalf("missing guarded report: %d %s", r.Code, r.Body.String())
 	}
 	r = httptest.NewRecorder()
 	h.ServeHTTP(r, httptest.NewRequest(http.MethodGet, "/risk-review-demo?synthetic_fixture=1", nil))
-	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "No unconditional sale") || !strings.Contains(r.Body.String(), "CONFLICT_BLOCK") {
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "No unconditional sale") || !strings.Contains(r.Body.String(), "CONFLICT_BLOCK") || !strings.Contains(r.Body.String(), "Visible synthetic audit events") || !strings.Contains(r.Body.String(), "Invented fixture: a payment was missed") {
 		t.Fatalf("missing risk explanation: %d %s", r.Code, r.Body.String())
 	}
 }

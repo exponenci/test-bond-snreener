@@ -72,6 +72,7 @@ type Report struct {
 	InputSHA256           string    `json:"input_sha256"`
 	ResultSHA256          string    `json:"result_sha256"`
 	Entries               []Entry   `json:"entries"`
+	Events                []Event   `json:"events"`
 }
 
 func (j Journal) Validate() error {
@@ -154,7 +155,7 @@ func (j Journal) Project(asOf time.Time, instruments []string) (Report, error) {
 			return Report{}, errors.New("instrument identifiers must be nonempty and unique")
 		}
 	}
-	report := Report{Version: Version, Synthetic: true, AsOf: asOf, Entries: make([]Entry, 0, len(insts))}
+	report := Report{Version: Version, Synthetic: true, AsOf: asOf, Entries: make([]Entry, 0, len(insts)), Events: visibleEvents}
 	input, err := json.Marshal(struct {
 		Version     string
 		AsOf        time.Time

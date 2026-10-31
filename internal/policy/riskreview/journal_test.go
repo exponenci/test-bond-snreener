@@ -17,6 +17,11 @@ func stateFor(t *testing.T, j Journal, day int, instrument string) Entry {
 	if !r.Entries[0].BuyBlocked || r.Entries[0].DecisionReady {
 		t.Fatalf("synthetic status became eligible: %+v", r.Entries[0])
 	}
+	for _, event := range r.Events {
+		if event.RecordedAt.After(r.AsOf) || event.EffectiveAt.After(r.AsOf) || (event.Evidence != nil && (event.Evidence.PublishedAt.After(r.AsOf) || event.Evidence.RetrievedAt.After(r.AsOf))) {
+			t.Fatalf("future event exposed: %+v", event)
+		}
+	}
 	return r.Entries[0]
 }
 
