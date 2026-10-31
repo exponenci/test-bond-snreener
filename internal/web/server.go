@@ -29,7 +29,7 @@ var home = template.Must(template.New("home").Parse(`<!doctype html>
 {{else}}<p class="notice">Legacy M0 source-status cycle is not initialized. Full synthetic analysis status is shown below; an absent M0 cycle does not imply that full analysis is unavailable.</p>{{end}}
 {{if .AnalysisAvailable}}{{with .Analysis.Latest}}<h2>Full synthetic analysis</h2><p class="notice">Latest full pipeline: {{.State}}{{if .FailureCode}} ({{.FailureCode}}){{end}}. No orders or recommendations are enabled. <a href="/analysis">Inspect stages</a>.</p>{{end}}{{if .Analysis.LastComplete}}<p>Last full completion: <code>{{.Analysis.LastComplete.RunID}}</code>.</p>{{end}}{{if .Analysis.IntegrityFailure}}<p class="notice">Archive integrity: {{.Analysis.IntegrityFailure}}.</p>{{end}}{{else}}<p class="notice">Full analysis status unavailable. The M0 state above is not a completed portfolio analysis.</p>{{end}}
 {{if .CaptureAvailable}}<h2>Durable capture</h2><p>Latest: {{.Capture.Latest.State}} ({{.Capture.CompleteSourceCount}}/{{.Capture.SourceCount}} sources). Decision ready: no.</p>{{if .Capture.LastComplete}}<p>Last complete: <code>{{.Capture.LastComplete.RunID}}</code>; stale beyond 24 hours: {{.Capture.LastCompleteStale}}.</p>{{end}}{{end}}
-	<p><a href="/analysis">Full synthetic analysis</a> · <a href="/portfolio">Portfolio</a> · <a href="/screener">Screener</a> · <a href="/issuers">Issuer dossiers</a> · <a href="/proposals">Proposal gates</a> · <a href="/optimizer-demo?synthetic_fixture=1">Separate synthetic optimizer demo</a> · <a href="/dated-optimizer-demo?synthetic_fixture=1">Dated hypothetical research</a> · <a href="/memo">Evidence memo</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
+	<p><a href="/analysis">Full synthetic analysis</a> · <a href="/portfolio">Portfolio</a> · <a href="/screener">Screener</a> · <a href="/issuers">Issuer dossiers</a> · <a href="/proposals">Proposal gates</a> · <a href="/optimizer-demo?synthetic_fixture=1">Separate synthetic optimizer demo</a> · <a href="/dated-optimizer-demo?synthetic_fixture=1">Dated hypothetical research</a> · <a href="/fund-cash-demo?synthetic_fixture=1">Invented cash/fund sensitivity</a> · <a href="/memo">Evidence memo</a> · <a href="/api/status">Machine-readable status</a> · <a href="/api/capture">Capture status</a></p></body></html>`))
 
 func rub(n *int64) string {
 	if n == nil {
@@ -121,6 +121,7 @@ func (s Server) Handler() http.Handler {
 	s.registerProposals(mux)
 	s.registerOptimizerDemo(mux)
 	s.registerDatedOptimizerDemo(mux)
+	s.registerFundCashDemo(mux)
 	s.registerSyntheticDecision(mux)
 	s.registerMemo(mux)
 	s.registerAnalysis(mux)

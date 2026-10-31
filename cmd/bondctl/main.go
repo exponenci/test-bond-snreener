@@ -22,6 +22,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sigaziev/bond-screener/internal/analytics/bond"
+	"github.com/sigaziev/bond-screener/internal/analytics/fundcash"
 	"github.com/sigaziev/bond-screener/internal/analytics/optimizer"
 	"github.com/sigaziev/bond-screener/internal/analytics/replay"
 	"github.com/sigaziev/bond-screener/internal/analytics/screener"
@@ -46,7 +47,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|fund-cash-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if command == "sandbox-probe" {
@@ -111,6 +112,26 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		_, err = fmt.Fprintf(os.Stdout, "Synthetic bounded collection: %t; state %s; owner accounts known: %t; decision ready: %t; accounts %d; BASE/ALL bonds %d/%d; manifest %s.\n", result.BoundedCollectionComplete, result.State, result.AllOwnerAccountsKnown, result.DecisionReady, result.AccountCount, result.BaseBondCount, result.AllBondCount, result.ManifestSHA256)
 		return err
+	}
+	if command == "fund-cash-demo" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" || *leftRunID != "" || *rightRunID != "" {
+			return errors.New("fund-cash-demo requires native mock mode, -synthetic-fixture, and no capture run ID")
+		}
+		report := fundcash.BuildSyntheticReport()
+		logger.Info("synthetic_fund_cash_research_completed", "version", report.Version, "scenario_count", len(report.Scenarios))
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(report)
+		}
+		_, err = fmt.Fprintln(os.Stdout, "Invented cash versus money-market-fund sensitivities; no real TMON return, quote, recommendation, or order. Tax cases are 15% planning and 17% hypothetical.")
+		if err != nil {
+			return err
+		}
+		for _, result := range report.Scenarios {
+			if _, err = fmt.Fprintf(os.Stdout, "NAV %d.%02d RUB; fund share %d bp; state %s; purchase gross %d.%02d RUB; hypothetical exit gross %d.%02d RUB; cash after buy %d.%02d RUB; interim/terminal stress %d.%02d/%d.%02d RUB; tax cases %v; reasons %v\n", result.NAVKopecks/100, result.NAVKopecks%100, result.AllocationBPS, result.State, result.CapitalKopecks/100, result.CapitalKopecks%100, result.FundGrossProceedsKopecks/100, result.FundGrossProceedsKopecks%100, result.PostBuyCashKopecks/100, result.PostBuyCashKopecks%100, result.InterimStressLossKopecks/100, result.InterimStressLossKopecks%100, result.TerminalStressLossKopecks/100, result.TerminalStressLossKopecks%100, result.TaxCases, result.ReasonCodes); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if command == "optimizer-demo" {
 		if !*syntheticFixture || *runID != "" {
