@@ -31,6 +31,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/connectors"
 	"github.com/sigaziev/bond-screener/internal/coverage"
 	"github.com/sigaziev/bond-screener/internal/ingest"
+	"github.com/sigaziev/bond-screener/internal/policy/riskreview"
 	"github.com/sigaziev/bond-screener/internal/store"
 	"github.com/sigaziev/bond-screener/internal/web"
 	"github.com/sigaziev/bond-screener/internal/workflow"
@@ -47,7 +48,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|fund-cash-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|risk-review-demo|fund-cash-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if command == "sandbox-probe" {
@@ -91,6 +92,7 @@ func run(args []string, logger *slog.Logger) error {
 	syntheticFixture := flags.Bool("synthetic-fixture", false, "run only the frozen hypothetical replay fixture")
 	fromDate := flags.String("from", "", "hypothetical replay start market date (YYYY-MM-DD)")
 	toDate := flags.String("to", "", "hypothetical replay end market date (YYYY-MM-DD)")
+	asOfDate := flags.String("as-of", "2026-10-31", "synthetic risk-review inspection date (YYYY-MM-DD, UTC)")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -112,6 +114,27 @@ func run(args []string, logger *slog.Logger) error {
 		}
 		_, err = fmt.Fprintf(os.Stdout, "Synthetic bounded collection: %t; state %s; owner accounts known: %t; decision ready: %t; accounts %d; BASE/ALL bonds %d/%d; manifest %s.\n", result.BoundedCollectionComplete, result.State, result.AllOwnerAccountsKnown, result.DecisionReady, result.AccountCount, result.BaseBondCount, result.AllBondCount, result.ManifestSHA256)
 		return err
+	}
+	if command == "risk-review-demo" {
+		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" || *leftRunID != "" || *rightRunID != "" {
+			return errors.New("risk-review-demo requires native mock mode, -synthetic-fixture, and no capture run ID")
+		}
+		asOf, err := time.Parse("2006-01-02", *asOfDate)
+		if err != nil {
+			return errors.New("invalid synthetic -as-of date")
+		}
+		asOf = asOf.Add(24*time.Hour - time.Nanosecond)
+		report, err := riskreview.SyntheticReport(asOf)
+		if err != nil {
+			return err
+		}
+		logger.Info("synthetic_risk_review_inspected", "version", report.Version, "entry_count", len(report.Entries))
+		if !*jsonOutput {
+			if _, err := fmt.Fprintln(os.Stdout, "Invented issuer risk review only. A synthetic reviewer is not an authenticated owner; no live blacklist, recommendation, sell instruction, or order is enabled."); err != nil {
+				return err
+			}
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	if command == "fund-cash-demo" {
 		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" || *leftRunID != "" || *rightRunID != "" {

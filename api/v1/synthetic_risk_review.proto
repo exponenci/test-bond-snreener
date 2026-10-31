@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package bondscreener.v1;
+
+option go_package = "github.com/sigaziev/bond-screener/api/v1;v1";
+
+// Research-only projection; no field authorizes a trade.
+message SyntheticRiskReviewEntry {
+  string instrument_ref = 1;
+  repeated string issuer_refs = 2;
+  string state = 3;
+  repeated string reason_codes = 4;
+  repeated string evidence_ids = 5;
+  bool active_deny = 6;
+  bool buy_blocked = 7;
+  bool decision_ready = 8;
+}
+
+message SyntheticRiskReviewSnapshot {
+  string version = 1;
+  bool synthetic = 2;
+  string as_of = 3;
+  string input_sha256 = 4;
+  string result_sha256 = 5;
+  repeated SyntheticRiskReviewEntry entries = 6;
+  bool recommendation_allowed = 7;
+  bool orders_allowed = 8;
+}
