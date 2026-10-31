@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const Version = "synthetic-fund-cash-v1"
+const Version = "synthetic-fund-cash-v2"
 
 type Input struct {
 	Synthetic                         bool      `json:"synthetic"`
@@ -194,6 +194,11 @@ func Compare(in Input) Result {
 	capacity, ok := mulDiv(in.DailyTurnoverUnits, 1000, 10000, false)
 	if !ok || capacity == 0 || (r.Units-1)/capacity+1 > in.ExitDays {
 		return block("INSUFFICIENT_LIQUIDITY")
+	}
+	// Halving turnover before applying participation also rounds odd units conservatively.
+	stressedCapacity, ok := mulDiv(in.DailyTurnoverUnits/2, 1000, 10000, false)
+	if !ok || stressedCapacity == 0 || (r.Units-1)/stressedCapacity+1 > in.ExitDays {
+		return block("STRESSED_LIQUIDITY_INSUFFICIENT")
 	}
 	if r.PostBuyCashKopecks < r.CashFloorKopecks {
 		r.State = "BLOCKED"

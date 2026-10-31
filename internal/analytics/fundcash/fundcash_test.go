@@ -39,6 +39,25 @@ func TestFundIsNotCashReserve(t *testing.T) {
 	}
 }
 
+func TestStressedHalfTurnoverBoundary(t *testing.T) {
+	in := SyntheticFixture(30000000, 500) // 150 units.
+	in.DailyTurnoverUnits = 599           // Current: 59/day, stressed: 29/day.
+	r := Compare(in)
+	if r.State != "UNPRICED" || !slices.Contains(r.ReasonCodes, "STRESSED_LIQUIDITY_INSUFFICIENT") || slices.Contains(r.ReasonCodes, "INSUFFICIENT_LIQUIDITY") {
+		t.Fatalf("normal capacity hid stressed failure: %+v", r)
+	}
+	in.DailyTurnoverUnits = 600 // Stressed: 30/day, exactly five days.
+	r = Compare(in)
+	if r.State != "ABSTAIN" || slices.Contains(r.ReasonCodes, "STRESSED_LIQUIDITY_INSUFFICIENT") {
+		t.Fatalf("equal stressed boundary did not pass: %+v", r)
+	}
+	in.DailyTurnoverUnits = 299 // Current: 29/day, also beyond five days.
+	r = Compare(in)
+	if r.State != "UNPRICED" || !slices.Contains(r.ReasonCodes, "INSUFFICIENT_LIQUIDITY") {
+		t.Fatalf("normal-capacity failure not distinguished: %+v", r)
+	}
+}
+
 func TestMissingEvidenceAndBasisAbstain(t *testing.T) {
 	cases := []struct {
 		name, code string
