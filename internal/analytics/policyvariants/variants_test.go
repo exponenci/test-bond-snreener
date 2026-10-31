@@ -68,6 +68,48 @@ func TestMaturityReceiptHasNoMarketSellFee(t *testing.T) {
 	}
 }
 
+func TestCouponTaxNotOffsetByPremiumPrincipalLoss(t *testing.T) {
+	x := SyntheticFixture()
+	x.Variant.IssueLimitBPS = 300
+	x.CandidatePrincipalKopecks = 650000
+	x.CandidateCouponKopecks = 120000
+	r, err := Evaluate(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.TaxCases[0].EstimatedCouponTaxKopecks == nil || *r.TaxCases[0].EstimatedCouponTaxKopecks != 18000 || r.TaxCases[0].EstimatedCapitalTaxKopecks == nil || *r.TaxCases[0].EstimatedCapitalTaxKopecks != 0 || r.TaxCases[0].EstimatedTaxKopecks == nil || *r.TaxCases[0].EstimatedTaxKopecks != 18000 {
+		t.Fatalf("principal loss improperly offset coupon tax: %+v", r.TaxCases[0])
+	}
+	if r.TaxCases[1].EstimatedCouponTaxKopecks == nil || *r.TaxCases[1].EstimatedCouponTaxKopecks != 20400 {
+		t.Fatalf("17%% coupon sensitivity incorrect: %+v", r.TaxCases[1])
+	}
+	x.CandidateCouponKopecks++
+	if _, err := Evaluate(x); err == nil {
+		t.Fatal("unreconciled principal/coupon accepted")
+	}
+}
+
+func TestDurationUsesPostBuyMarkedNAVAndCeiling(t *testing.T) {
+	x := SyntheticFixture()
+	x.Variant.IssueLimitBPS = 300
+	x.Variant.DurationLimitBPSYears = 6210
+	r, err := Evaluate(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.PostBuyMarkedNAVKopecks != 29998720 || r.WeightedDurationBPSYears != 6211 || !has(r, "DURATION_LIMIT_BREACH") {
+		t.Fatalf("pre-trade denominator or truncation false pass: %+v", r)
+	}
+	x.Variant.DurationLimitBPSYears = 6211
+	r, err = Evaluate(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if has(r, "DURATION_LIMIT_BREACH") {
+		t.Fatalf("equality should pass: %+v", r)
+	}
+}
+
 func TestLimitsBindMonotonically(t *testing.T) {
 	base := SyntheticFixture()
 	r, err := Evaluate(base)

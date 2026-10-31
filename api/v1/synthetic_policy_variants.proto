@@ -26,6 +26,8 @@ message SyntheticPolicyTaxCase {
   string proposal_gate_state = 6;
   repeated string reason_codes = 7;
   repeated string proposal_reason_codes = 8;
+  optional int64 estimated_coupon_tax_kopecks = 9;
+  optional int64 estimated_capital_tax_kopecks = 10;
 }
 
 message SyntheticPolicyVariantResult {
@@ -58,6 +60,9 @@ message SyntheticPolicyVariantResult {
   bool tax_ranking_reversal = 27;
   repeated SyntheticPolicyTaxCase tax_cases = 28;
   repeated string alternatives = 29;
+  int64 candidate_principal_kopecks = 30;
+  int64 candidate_coupon_kopecks = 31;
+  int64 post_buy_marked_nav_kopecks = 32;
 }
 
 message SyntheticPolicyVariantReport {

@@ -14,7 +14,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/policy/proposal"
 )
 
-const Version = "synthetic-policy-variants-v1"
+const Version = "synthetic-policy-variants-v2"
 
 type Evidence struct {
 	QuotePublishedAt  time.Time `json:"quote_published_at"`
@@ -51,6 +51,8 @@ type Input struct {
 	CandidateCostKopecks           int64     `json:"candidate_cost_kopecks"`
 	CandidateMarkKopecks           int64     `json:"candidate_mark_kopecks"`
 	CandidateReceiptsKopecks       int64     `json:"candidate_receipts_kopecks"`
+	CandidatePrincipalKopecks      int64     `json:"candidate_principal_kopecks"`
+	CandidateCouponKopecks         int64     `json:"candidate_coupon_kopecks"`
 	CandidateTaxBasisKopecks       int64     `json:"candidate_tax_basis_kopecks"`
 	CandidateMaturity              time.Time `json:"candidate_maturity"`
 	CandidateDurationBPSYears      int64     `json:"candidate_duration_bps_years"`
@@ -65,14 +67,16 @@ type Input struct {
 }
 
 type TaxCase struct {
-	RateBPS                 int64    `json:"rate_bps"`
-	EstimatedTaxKopecks     *int64   `json:"estimated_tax_kopecks,omitempty"`
-	IncrementVsCashKopecks  *int64   `json:"increment_vs_cash_kopecks,omitempty"`
-	ImprovementVsOFZKopecks *int64   `json:"improvement_vs_ofz_kopecks,omitempty"`
-	ResearchState           string   `json:"research_state"`
-	ProposalGateState       string   `json:"proposal_gate_state"`
-	ReasonCodes             []string `json:"reason_codes"`
-	ProposalReasonCodes     []string `json:"proposal_reason_codes"`
+	RateBPS                    int64    `json:"rate_bps"`
+	EstimatedTaxKopecks        *int64   `json:"estimated_tax_kopecks,omitempty"`
+	EstimatedCouponTaxKopecks  *int64   `json:"estimated_coupon_tax_kopecks,omitempty"`
+	EstimatedCapitalTaxKopecks *int64   `json:"estimated_capital_tax_kopecks,omitempty"`
+	IncrementVsCashKopecks     *int64   `json:"increment_vs_cash_kopecks,omitempty"`
+	ImprovementVsOFZKopecks    *int64   `json:"improvement_vs_ofz_kopecks,omitempty"`
+	ResearchState              string   `json:"research_state"`
+	ProposalGateState          string   `json:"proposal_gate_state"`
+	ReasonCodes                []string `json:"reason_codes"`
+	ProposalReasonCodes        []string `json:"proposal_reason_codes"`
 }
 
 type Result struct {
@@ -92,9 +96,12 @@ type Result struct {
 	NAVKopecks                     int64     `json:"nav_kopecks"`
 	CandidateCostKopecks           int64     `json:"candidate_cost_kopecks"`
 	CandidateReceiptsKopecks       int64     `json:"candidate_receipts_kopecks"`
+	CandidatePrincipalKopecks      int64     `json:"candidate_principal_kopecks"`
+	CandidateCouponKopecks         int64     `json:"candidate_coupon_kopecks"`
 	CandidateMaturity              time.Time `json:"candidate_maturity"`
 	OFZAlternativeIncrementKopecks int64     `json:"ofz_alternative_increment_kopecks"`
 	PostBuyCashKopecks             int64     `json:"post_buy_cash_kopecks"`
+	PostBuyMarkedNAVKopecks        int64     `json:"post_buy_marked_nav_kopecks"`
 	BuyFeeKopecks                  int64     `json:"buy_fee_kopecks"`
 	ForcedExitFeeKopecks           int64     `json:"forced_exit_fee_kopecks"`
 	EntryTurnoverKopecks           int64     `json:"entry_turnover_kopecks"`
@@ -135,12 +142,13 @@ func checkedSum(values ...int64) (int64, error) {
 
 func evaluateInput(in Input) error {
 	v := in.Variant
-	if !in.Synthetic || in.AsOf.IsZero() || !in.Horizon.After(in.AsOf) || in.Horizon.Format("2006-01-02") != "2027-12-31" || in.NAVKopecks <= 0 || in.OpeningCashKopecks < 0 || in.ExistingOFZValueKopecks <= 0 || in.ExistingOFZReceiptsKopecks <= 0 || in.ExistingOFZDV01KopecksPerBP < 0 || in.CandidateCostKopecks <= 0 || in.CandidateMarkKopecks <= 0 || in.CandidateReceiptsKopecks <= 0 || in.CandidateTaxBasisKopecks < 0 || in.CandidateMaturity.IsZero() || in.CandidateDurationBPSYears <= 0 || in.CandidateDV01KopecksPerBP < 0 || in.CandidateExitDays <= 0 || in.CandidateParticipationBPS <= 0 || in.BuySlippageKopecks < 0 || in.ForcedExitSlippageKopecks < 0 || in.OFZAlternativeIncrementKopecks < 0 || v.Name == "" || v.CashFloorBPS < 0 || v.CashFloorBPS > 10000 || v.IssueLimitBPS < 0 || v.IssueLimitBPS > 10000 || v.GroupLimitBPS < 0 || v.GroupLimitBPS > 10000 || v.DurationLimitBPSYears <= 0 || v.MaxExitDays <= 0 || v.MaxParticipationBPS <= 0 || v.MaxParticipationBPS > 10000 || v.ResearchMaxQuoteAgeSeconds <= 0 || v.MinNetImprovementKopecks < 0 {
+	if !in.Synthetic || in.AsOf.IsZero() || !in.Horizon.After(in.AsOf) || in.Horizon.Format("2006-01-02") != "2027-12-31" || in.NAVKopecks <= 0 || in.OpeningCashKopecks < 0 || in.ExistingOFZValueKopecks <= 0 || in.ExistingOFZReceiptsKopecks <= 0 || in.ExistingOFZDV01KopecksPerBP < 0 || in.CandidateCostKopecks <= 0 || in.CandidateMarkKopecks <= 0 || in.CandidateReceiptsKopecks <= 0 || in.CandidatePrincipalKopecks < 0 || in.CandidateCouponKopecks < 0 || in.CandidateTaxBasisKopecks < 0 || in.CandidateMaturity.IsZero() || in.CandidateDurationBPSYears <= 0 || in.CandidateDV01KopecksPerBP < 0 || in.CandidateExitDays <= 0 || in.CandidateParticipationBPS <= 0 || in.BuySlippageKopecks < 0 || in.ForcedExitSlippageKopecks < 0 || in.OFZAlternativeIncrementKopecks < 0 || v.Name == "" || v.CashFloorBPS < 0 || v.CashFloorBPS > 10000 || v.IssueLimitBPS < 0 || v.IssueLimitBPS > 10000 || v.GroupLimitBPS < 0 || v.GroupLimitBPS > 10000 || v.DurationLimitBPSYears <= 0 || v.MaxExitDays <= 0 || v.MaxParticipationBPS <= 0 || v.MaxParticipationBPS > 10000 || v.ResearchMaxQuoteAgeSeconds <= 0 || v.MinNetImprovementKopecks < 0 {
 		return errors.New("invalid synthetic variant")
 	}
 	nav, err := checkedSum(in.OpeningCashKopecks, in.ExistingOFZValueKopecks)
-	if err != nil || in.NAVKopecks != nav || in.CandidateTaxBasisKopecks != in.CandidateCostKopecks {
-		return errors.New("synthetic NAV or assumed fresh-purchase basis does not reconcile")
+	receipts, receiptsErr := checkedSum(in.CandidatePrincipalKopecks, in.CandidateCouponKopecks)
+	if err != nil || receiptsErr != nil || in.NAVKopecks != nav || in.CandidateTaxBasisKopecks != in.CandidateCostKopecks || in.CandidateReceiptsKopecks != receipts {
+		return errors.New("synthetic NAV, receipts, or fresh-purchase basis does not reconcile")
 	}
 	return nil
 }
@@ -158,7 +166,7 @@ func Evaluate(in Input) (Result, error) {
 		return Result{}, err
 	}
 	h := sha256.Sum256(raw)
-	r := Result{Version: Version, InputSHA256: hex.EncodeToString(h[:]), Synthetic: true, Variant: in.Variant, AsOf: in.AsOf.UTC(), Horizon: in.Horizon.UTC(), QuotePublishedAt: in.Evidence.QuotePublishedAt.UTC(), QuoteAt: in.Evidence.QuoteAt.UTC(), QuoteRetrievedAt: in.Evidence.QuoteRetrievedAt.UTC(), QuoteRef: in.Evidence.QuoteRef, NAVKopecks: in.NAVKopecks, CandidateCostKopecks: in.CandidateCostKopecks, CandidateReceiptsKopecks: in.CandidateReceiptsKopecks, CandidateMaturity: in.CandidateMaturity, OFZAlternativeIncrementKopecks: in.OFZAlternativeIncrementKopecks, Alternatives: []string{"CASH_PRICED_ZERO_YIELD", "OFZ_INVENTED_COMPARATOR", "DEPOSIT_UNPRICED_WITHOUT_DATED_TERMS", "MONEY_FUND_NOT_CASH"}}
+	r := Result{Version: Version, InputSHA256: hex.EncodeToString(h[:]), Synthetic: true, Variant: in.Variant, AsOf: in.AsOf.UTC(), Horizon: in.Horizon.UTC(), QuotePublishedAt: in.Evidence.QuotePublishedAt.UTC(), QuoteAt: in.Evidence.QuoteAt.UTC(), QuoteRetrievedAt: in.Evidence.QuoteRetrievedAt.UTC(), QuoteRef: in.Evidence.QuoteRef, NAVKopecks: in.NAVKopecks, CandidateCostKopecks: in.CandidateCostKopecks, CandidateReceiptsKopecks: in.CandidateReceiptsKopecks, CandidatePrincipalKopecks: in.CandidatePrincipalKopecks, CandidateCouponKopecks: in.CandidateCouponKopecks, CandidateMaturity: in.CandidateMaturity, OFZAlternativeIncrementKopecks: in.OFZAlternativeIncrementKopecks, Alternatives: []string{"CASH_PRICED_ZERO_YIELD", "OFZ_INVENTED_COMPARATOR", "DEPOSIT_UNPRICED_WITHOUT_DATED_TERMS", "MONEY_FUND_NOT_CASH"}}
 	buyFee, err := mulDiv(in.CandidateCostKopecks, 4, 10000, true)
 	if err != nil {
 		return Result{}, err
@@ -177,6 +185,10 @@ func Evaluate(in Input) (Result, error) {
 	if err != nil || r.PostBuyCashKopecks < 0 {
 		return Result{}, errors.New("candidate requires borrowing")
 	}
+	r.PostBuyMarkedNAVKopecks, err = checkedSum(r.PostBuyCashKopecks, in.ExistingOFZValueKopecks, in.CandidateMarkKopecks)
+	if err != nil || r.PostBuyMarkedNAVKopecks <= 0 {
+		return Result{}, errors.New("post-buy marked NAV invalid")
+	}
 	r.EntryTurnoverKopecks = in.CandidateCostKopecks
 	r.StressCapKopecks, err = mulDiv(in.NAVKopecks, 500, 10000, false)
 	if err != nil {
@@ -194,7 +206,10 @@ func Evaluate(in Input) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	r.WeightedDurationBPSYears = weighted / in.NAVKopecks
+	r.WeightedDurationBPSYears, err = mulDiv(weighted, 1, r.PostBuyMarkedNAVKopecks, true)
+	if err != nil {
+		return Result{}, err
+	}
 	baseCodes := []string{}
 	add := func(ok bool, code string) {
 		if !ok {
@@ -231,11 +246,7 @@ func Evaluate(in Input) (Result, error) {
 		r.Alternatives[2] = "DEPOSIT_TERMS_PRESENT_BUT_TAX_INSURANCE_UNVERIFIED"
 	}
 	if !in.CandidateMaturity.After(in.Horizon) && in.Evidence.TermsKnown {
-		postNAV, navErr := checkedSum(r.PostBuyCashKopecks, in.ExistingOFZValueKopecks, in.CandidateMarkKopecks)
-		if navErr != nil {
-			return Result{}, navErr
-		}
-		p := scenario.Portfolio{AsOf: in.AsOf, Horizon: in.Horizon, CashKopecks: r.PostBuyCashKopecks, VerifiedNAVKopecks: postNAV, MaxExitDays: 5, MaxLiquidityAgeDays: 7, MaxParticipationBPS: 1000, Synthetic: true}
+		p := scenario.Portfolio{AsOf: in.AsOf, Horizon: in.Horizon, CashKopecks: r.PostBuyCashKopecks, VerifiedNAVKopecks: r.PostBuyMarkedNAVKopecks, MaxExitDays: 5, MaxLiquidityAgeDays: 7, MaxParticipationBPS: 1000, Synthetic: true}
 		p.Positions = []scenario.Position{
 			{InstrumentRef: "invented-existing-ofz", IssuerRef: "invented-sovereign", GroupRef: "invented-sovereign", Sector: "sovereign", Currency: "RUB", IsOFZ: true, Lots: 1, CurrentValueKopecks: in.ExistingOFZValueKopecks, FutureReceiptsKopecks: in.ExistingOFZReceiptsKopecks, PrincipalRiskKopecks: in.ExistingOFZValueKopecks, DV01KopecksPerBP: in.ExistingOFZDV01KopecksPerBP, DurationBPSYears: 9000, BaseLiquidationDays: 1, BaseParticipationBPS: 500, LiquidityAsOf: in.AsOf, LiquiditySourceRef: "invented-ofz-liquidity", Maturity: in.Horizon.Add(-30 * 24 * time.Hour), SourceRefs: []string{"invented-ofz-terms", "invented-ofz-quote"}},
 			{InstrumentRef: "invented-corporate", IssuerRef: "invented-issuer", GroupRef: "invented-group", Sector: "corporate", Currency: "RUB", Lots: 1, CurrentValueKopecks: in.CandidateMarkKopecks, FutureReceiptsKopecks: in.CandidateReceiptsKopecks, PrincipalRiskKopecks: in.CandidateMarkKopecks, DV01KopecksPerBP: in.CandidateDV01KopecksPerBP, DurationBPSYears: in.CandidateDurationBPSYears, BaseLiquidationDays: in.CandidateExitDays, BaseParticipationBPS: in.CandidateParticipationBPS, LiquidityAsOf: in.AsOf, LiquiditySourceRef: "invented-corporate-liquidity", Maturity: in.CandidateMaturity, SourceRefs: []string{"invented-corporate-terms", "invented-corporate-quote"}},
@@ -287,8 +298,16 @@ func Evaluate(in Input) (Result, error) {
 			r.TaxCases = append(r.TaxCases, TaxCase{RateBPS: taxBPS, ResearchState: "SYNTHETIC_RESEARCH_UNPRICED", ProposalGateState: "HYPOTHETICAL_GATE_BLOCKED_NO_LIVE_PROPOSAL", ReasonCodes: codes, ProposalReasonCodes: slices.Clone(codes)})
 			continue
 		}
-		gain := max(0, in.CandidateReceiptsKopecks-in.CandidateTaxBasisKopecks)
-		tax, err := mulDiv(gain, taxBPS, 10000, true)
+		couponTax, err := mulDiv(in.CandidateCouponKopecks, taxBPS, 10000, true)
+		if err != nil {
+			return Result{}, err
+		}
+		capitalGain := max(0, in.CandidatePrincipalKopecks-in.CandidateTaxBasisKopecks)
+		capitalTax, err := mulDiv(capitalGain, taxBPS, 10000, true)
+		if err != nil {
+			return Result{}, err
+		}
+		tax, err := checkedSum(couponTax, capitalTax)
 		if err != nil {
 			return Result{}, err
 		}
@@ -323,7 +342,7 @@ func Evaluate(in Input) (Result, error) {
 		if len(proposalReasons) > 0 {
 			proposalState = "HYPOTHETICAL_GATE_BLOCKED_NO_LIVE_PROPOSAL"
 		}
-		r.TaxCases = append(r.TaxCases, TaxCase{RateBPS: taxBPS, EstimatedTaxKopecks: &tax, IncrementVsCashKopecks: &increment, ImprovementVsOFZKopecks: &improvement, ResearchState: state, ProposalGateState: proposalState, ReasonCodes: codes, ProposalReasonCodes: proposalReasons})
+		r.TaxCases = append(r.TaxCases, TaxCase{RateBPS: taxBPS, EstimatedTaxKopecks: &tax, EstimatedCouponTaxKopecks: &couponTax, EstimatedCapitalTaxKopecks: &capitalTax, IncrementVsCashKopecks: &increment, ImprovementVsOFZKopecks: &improvement, ResearchState: state, ProposalGateState: proposalState, ReasonCodes: codes, ProposalReasonCodes: proposalReasons})
 	}
 	if len(r.TaxCases) == 2 && r.TaxCases[0].ImprovementVsOFZKopecks != nil && r.TaxCases[1].ImprovementVsOFZKopecks != nil && *r.TaxCases[0].ImprovementVsOFZKopecks > 0 && *r.TaxCases[1].ImprovementVsOFZKopecks <= 0 {
 		r.TaxRankingReversal = true
@@ -362,7 +381,7 @@ func SyntheticFixture() Input {
 	asOf := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	horizon := time.Date(2027, 12, 31, 23, 59, 59, 999999999, time.FixedZone("Europe/Moscow", 3*60*60)).UTC()
 	base := proposal.ConservativeLimits()
-	return Input{Synthetic: true, AsOf: asOf, Horizon: horizon, NAVKopecks: 30000000, OpeningCashKopecks: 10000000, ExistingOFZValueKopecks: 20000000, ExistingOFZReceiptsKopecks: 21500000, ExistingOFZDV01KopecksPerBP: 1800, CandidateCostKopecks: 700000, CandidateMarkKopecks: 700000, CandidateReceiptsKopecks: 770000, CandidateTaxBasisKopecks: 700000, CandidateMaturity: time.Date(2027, 11, 30, 0, 0, 0, 0, time.UTC), CandidateDurationBPSYears: 9000, CandidateDV01KopecksPerBP: 63, CandidateExitDays: 2, CandidateParticipationBPS: 800, BuySlippageKopecks: 1000, ForcedExitSlippageKopecks: 1000, OFZAlternativeIncrementKopecks: 50000, Evidence: Evidence{QuotePublishedAt: asOf.Add(-5 * time.Minute), QuoteAt: asOf.Add(-4 * time.Minute), QuoteRetrievedAt: asOf.Add(-3 * time.Minute), QuoteRef: "invented-quote", TermsKnown: true, TaxBasisKnown: true, InvestorEligible: true}, Variant: Variant{Name: "CONSERVATIVE_HYPOTHESIS", CashFloorBPS: base.MinCashReserveBPS, IssueLimitBPS: base.MaxCorporateIssueBPS, GroupLimitBPS: base.MaxCorporateGroupBPS, DurationLimitBPSYears: base.MaxWeightedDurationBPSYears, MaxExitDays: base.MaxExitDays, MaxParticipationBPS: base.MaxParticipationBPS, ResearchMaxQuoteAgeSeconds: 3600}}
+	return Input{Synthetic: true, AsOf: asOf, Horizon: horizon, NAVKopecks: 30000000, OpeningCashKopecks: 10000000, ExistingOFZValueKopecks: 20000000, ExistingOFZReceiptsKopecks: 21500000, ExistingOFZDV01KopecksPerBP: 1800, CandidateCostKopecks: 700000, CandidateMarkKopecks: 700000, CandidateReceiptsKopecks: 770000, CandidatePrincipalKopecks: 700000, CandidateCouponKopecks: 70000, CandidateTaxBasisKopecks: 700000, CandidateMaturity: time.Date(2027, 11, 30, 0, 0, 0, 0, time.UTC), CandidateDurationBPSYears: 9000, CandidateDV01KopecksPerBP: 63, CandidateExitDays: 2, CandidateParticipationBPS: 800, BuySlippageKopecks: 1000, ForcedExitSlippageKopecks: 1000, OFZAlternativeIncrementKopecks: 50000, Evidence: Evidence{QuotePublishedAt: asOf.Add(-5 * time.Minute), QuoteAt: asOf.Add(-4 * time.Minute), QuoteRetrievedAt: asOf.Add(-3 * time.Minute), QuoteRef: "invented-quote", TermsKnown: true, TaxBasisKnown: true, InvestorEligible: true}, Variant: Variant{Name: "CONSERVATIVE_HYPOTHESIS", CashFloorBPS: base.MinCashReserveBPS, IssueLimitBPS: base.MaxCorporateIssueBPS, GroupLimitBPS: base.MaxCorporateGroupBPS, DurationLimitBPSYears: base.MaxWeightedDurationBPSYears, MaxExitDays: base.MaxExitDays, MaxParticipationBPS: base.MaxParticipationBPS, ResearchMaxQuoteAgeSeconds: 3600}}
 }
 
 func BuildSyntheticReport() (Report, error) {
@@ -374,7 +393,7 @@ func BuildSyntheticReport() (Report, error) {
 	}
 	for _, scale := range []int64{1, 5} {
 		base := SyntheticFixture()
-		for _, target := range []*int64{&base.NAVKopecks, &base.OpeningCashKopecks, &base.ExistingOFZValueKopecks, &base.ExistingOFZReceiptsKopecks, &base.ExistingOFZDV01KopecksPerBP, &base.CandidateCostKopecks, &base.CandidateMarkKopecks, &base.CandidateReceiptsKopecks, &base.CandidateTaxBasisKopecks, &base.CandidateDV01KopecksPerBP, &base.BuySlippageKopecks, &base.ForcedExitSlippageKopecks, &base.OFZAlternativeIncrementKopecks} {
+		for _, target := range []*int64{&base.NAVKopecks, &base.OpeningCashKopecks, &base.ExistingOFZValueKopecks, &base.ExistingOFZReceiptsKopecks, &base.ExistingOFZDV01KopecksPerBP, &base.CandidateCostKopecks, &base.CandidateMarkKopecks, &base.CandidateReceiptsKopecks, &base.CandidatePrincipalKopecks, &base.CandidateCouponKopecks, &base.CandidateTaxBasisKopecks, &base.CandidateDV01KopecksPerBP, &base.BuySlippageKopecks, &base.ForcedExitSlippageKopecks, &base.OFZAlternativeIncrementKopecks} {
 			*target *= scale
 		}
 		variants := []Input{base}
