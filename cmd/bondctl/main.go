@@ -30,6 +30,7 @@ import (
 	"github.com/sigaziev/bond-screener/internal/app"
 	"github.com/sigaziev/bond-screener/internal/config"
 	"github.com/sigaziev/bond-screener/internal/connectors"
+	"github.com/sigaziev/bond-screener/internal/connectors/marketfile"
 	"github.com/sigaziev/bond-screener/internal/coverage"
 	"github.com/sigaziev/bond-screener/internal/ingest"
 	"github.com/sigaziev/bond-screener/internal/policy/riskreview"
@@ -49,7 +50,7 @@ func main() {
 
 func run(args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return errors.New("usage: bondctl <sandbox-probe|coverage-probe|risk-review-demo|fund-cash-demo|policy-variants-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
+		return errors.New("usage: bondctl <short-horizon|short-horizon-check|sandbox-probe|coverage-probe|risk-review-demo|fund-cash-demo|policy-variants-demo|analyze|analysis-status|analysis-runs|analysis-run|analysis-compare|analysis-replay|report-vault-create|report-vault-status|report-vault-preview|report-vault-export|report-vault-restore-check|hypothetical-decision-build|hypothetical-decision|hypothetical-decision-replay|analysis-pause|analysis-resume|run|serve|status|capture-status|capture-resume|capture-replay|portfolio summary|bond analyze|screener|alerts|issuers|issuer dossier|issuer source|issuer retry-plan|proposals|optimizer-demo|dated-optimizer-demo|memo|backtest> [-config path] [-json]")
 	}
 	command := args[0]
 	if command == "sandbox-probe" {
@@ -61,6 +62,11 @@ func run(args []string, logger *slog.Logger) error {
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	configPath := flags.String("config", "configs/local.example.json", "configuration file")
+	marketFile := flags.String("market-file", "", "point-in-time bond trade-bar JSON for short-horizon research")
+	signalFile := flags.String("signal-file", "", "saved short-horizon JSON report for later outcome check")
+	signalMarketFile := flags.String("signal-market-file", "", "original short-horizon market JSON used to reproduce a saved signal")
+	strategyMode := flags.String("strategy", "", "short-horizon strategy override: intraday or swing")
+	horizonSessions := flags.Int("horizon-sessions", 0, "short-horizon session count override (1 for intraday; 1-5 for swing)")
 	jsonOutput := flags.Bool("json", false, "print JSON output")
 	runID := flags.String("run-id", "", "completed capture run ID; defaults to latest")
 	leftRunID := flags.String("left-run-id", "", "first pinned full-analysis run for comparison")
@@ -100,6 +106,97 @@ func run(args []string, logger *slog.Logger) error {
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		return err
+	}
+	if command == "short-horizon" {
+		if cfg.ShortHorizon == nil || *marketFile == "" {
+			return errors.New("short-horizon requires short_horizon config and -market-file")
+		}
+		settings := *cfg.ShortHorizon
+		if *strategyMode != "" {
+			settings.Mode = *strategyMode
+		}
+		if *horizonSessions != 0 {
+			settings.HorizonSessions = *horizonSessions
+		}
+		if err := settings.Validate(); err != nil {
+			return err
+		}
+		report, err := (app.ShortHorizonService{Market: marketfile.Source{Path: *marketFile}, Settings: settings}).Run(context.Background())
+		if err != nil {
+			return err
+		}
+		logger.Info("short_horizon_research_completed", "mode", report.Mode, "input_sha256", report.InputSHA256, "bond_count", len(report.Rows), "decision_ready", false)
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(report)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Short-horizon %s/%d-session research as of %s; expected sessions %v; input %s; decision ready: false\n", report.Mode, report.Settings.HorizonSessions, report.AsOf.Format(time.RFC3339), report.ExpectedSessions, report.InputSHA256); err != nil {
+			return err
+		}
+		for _, row := range report.Rows {
+			target := "UNPRICED"
+			net := "UNPRICED"
+			if row.TargetKopecks != nil {
+				target = fmt.Sprint(*row.TargetKopecks)
+			}
+			if row.EstimatedNetKopecks != nil {
+				net = fmt.Sprint(*row.EstimatedNetKopecks)
+			}
+			if _, err := fmt.Fprintf(os.Stdout, "%s %s target=%s kopecks illustrative-net=%s kopecks visits=%d/%d reasons=%v\n", row.ISIN, row.State, target, net, row.ObservedVisits, row.ValidationSamples, row.Reasons); err != nil {
+				return err
+			}
+			for _, day := range row.SessionTargets {
+				value := "UNPRICED"
+				net := "UNPRICED"
+				if day.TargetKopecks != nil {
+					value = fmt.Sprint(*day.TargetKopecks)
+				}
+				if day.EstimatedNetKopecks != nil {
+					net = fmt.Sprint(*day.EstimatedNetKopecks)
+				}
+				if _, err := fmt.Fprintf(os.Stdout, "  %s target=%s kopecks illustrative-net=%s kopecks visits=%d/%d reasons=%v\n", day.MarketDate, value, net, day.ObservedVisits, day.ValidationSamples, day.Reasons); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if command == "short-horizon-check" {
+		if *signalFile == "" || *signalMarketFile == "" || *marketFile == "" {
+			return errors.New("short-horizon-check requires -signal-file, -signal-market-file, and -market-file")
+		}
+		out, err := (app.ShortHorizonOutcomeService{Market: marketfile.Source{Path: *marketFile}, SignalMarket: marketfile.Source{Path: *signalMarketFile}, SavedSignal: marketfile.SignalSource{Path: *signalFile}}).Check(context.Background())
+		if err != nil {
+			return err
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(out)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Short-horizon outcome check for signal %s as of %s. Visits do not prove fills.\n", out.SignalInputSHA256, out.ReviewedAsOf.Format(time.RFC3339)); err != nil {
+			return err
+		}
+		for _, row := range out.Rows {
+			visit := ""
+			if !row.VisitBarAt.IsZero() {
+				visit = row.VisitBarAt.Format(time.RFC3339)
+			}
+			if _, err := fmt.Fprintf(os.Stdout, "%s %s target=%d high=%d sessions=%d visit-bar=%s reason=%s\n", row.ISIN, row.State, row.TargetKopecks, row.MaxHighKopecks, row.ObservedSessions, visit, row.Reason); err != nil {
+				return err
+			}
+			for _, day := range row.SessionOutcomes {
+				target := "UNPRICED"
+				if day.TargetKopecks != nil {
+					target = fmt.Sprint(*day.TargetKopecks)
+				}
+				dayVisit := ""
+				if !day.VisitBarAt.IsZero() {
+					dayVisit = day.VisitBarAt.Format(time.RFC3339)
+				}
+				if _, err := fmt.Fprintf(os.Stdout, "  %s %s target=%s kopecks high=%d visit-bar=%s reasons=%v\n", day.MarketDate, day.State, target, day.MaxHighKopecks, dayVisit, day.Reasons); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}
 	if command == "coverage-probe" {
 		if cfg.Mode != "mock" || cfg.IngestionBackend == "postgres" || !*syntheticFixture || *runID != "" || *leftRunID != "" || *rightRunID != "" {

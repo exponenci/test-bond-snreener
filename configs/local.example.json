@@ -9,5 +9,20 @@
   "estimated_income_tax_bps": 1500,
   "stress_loss_budget_bps": 500,
   "initial_budget_kopecks": 30000000,
-  "planned_budget_kopecks": 150000000
+  "planned_budget_kopecks": 150000000,
+  "short_horizon": {
+    "mode": "swing",
+    "horizon_sessions": 3,
+    "lookback_samples": 20,
+    "min_samples": 5,
+    "min_hit_rate_bps": 5000,
+    "min_net_kopecks": 1,
+    "max_quote_age_seconds": 300,
+    "max_bar_age_seconds": 86400,
+    "min_turnover_lots": 10,
+    "max_spread_bps": 100,
+    "slippage_bps": 10,
+    "commission_bps": 4,
+    "capital_gain_tax_bps": 1500
+  }
 }

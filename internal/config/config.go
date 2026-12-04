@@ -9,21 +9,24 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/sigaziev/bond-screener/internal/analytics/shorthorizon"
 )
 
 type Config struct {
-	Mode                  string `json:"mode"`
-	IngestionBackend      string `json:"ingestion_backend,omitempty"`
-	ListenAddress         string `json:"listen_address"`
-	StatePath             string `json:"state_path"`
-	DailyTime             string `json:"daily_time"`
-	MarketTimezone        string `json:"market_timezone"`
-	DecisionHorizon       string `json:"decision_horizon"`
-	CommissionBPS         int64  `json:"commission_bps"`
-	EstimatedIncomeTaxBPS int64  `json:"estimated_income_tax_bps"`
-	StressLossBudgetBPS   int64  `json:"stress_loss_budget_bps"`
-	InitialBudgetKopecks  int64  `json:"initial_budget_kopecks"`
-	PlannedBudgetKopecks  int64  `json:"planned_budget_kopecks"`
+	Mode                  string                 `json:"mode"`
+	IngestionBackend      string                 `json:"ingestion_backend,omitempty"`
+	ListenAddress         string                 `json:"listen_address"`
+	StatePath             string                 `json:"state_path"`
+	DailyTime             string                 `json:"daily_time"`
+	MarketTimezone        string                 `json:"market_timezone"`
+	DecisionHorizon       string                 `json:"decision_horizon"`
+	CommissionBPS         int64                  `json:"commission_bps"`
+	EstimatedIncomeTaxBPS int64                  `json:"estimated_income_tax_bps"`
+	StressLossBudgetBPS   int64                  `json:"stress_loss_budget_bps"`
+	InitialBudgetKopecks  int64                  `json:"initial_budget_kopecks"`
+	PlannedBudgetKopecks  int64                  `json:"planned_budget_kopecks"`
+	ShortHorizon          *shorthorizon.Settings `json:"short_horizon,omitempty"`
 }
 
 // AnalysisSnapshot contains only non-secret inputs that can affect a synthetic decision.
@@ -108,6 +111,11 @@ func (c Config) Validate() error {
 	}
 	if c.InitialBudgetKopecks < 0 || c.PlannedBudgetKopecks < c.InitialBudgetKopecks {
 		return errors.New("budget values are out of range")
+	}
+	if c.ShortHorizon != nil {
+		if err := c.ShortHorizon.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

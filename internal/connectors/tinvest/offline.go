@@ -33,6 +33,7 @@ const (
 	accruedPath       = "/rest/tinkoff.public.invest.api.contract.v1.InstrumentsService/GetAccruedInterests"
 	bookPath          = "/rest/tinkoff.public.invest.api.contract.v1.MarketDataService/GetOrderBook"
 	tradingPath       = "/rest/tinkoff.public.invest.api.contract.v1.MarketDataService/GetTradingStatus"
+	candlesPath       = "/rest/tinkoff.public.invest.api.contract.v1.MarketDataService/GetCandles"
 	maxResponseBytes  = 4 << 20
 	maxOperationPages = 1000
 )
@@ -98,7 +99,7 @@ func (p *Probe) postLimited(ctx context.Context, path, accountID, cursor string,
 		return RawPage{}, ErrUnsafeData
 	}
 	switch path {
-	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
+	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath, candlesPath:
 	default:
 		return RawPage{}, ErrOfflineOnly
 	}

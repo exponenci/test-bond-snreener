@@ -16,6 +16,25 @@
     "estimated_income_tax_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
     "stress_loss_budget_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
     "initial_budget_kopecks": {"type": "integer", "minimum": 0},
-    "planned_budget_kopecks": {"type": "integer", "minimum": 0}
+    "planned_budget_kopecks": {"type": "integer", "minimum": 0},
+    "short_horizon": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "horizon_sessions", "lookback_samples", "min_samples", "min_hit_rate_bps", "min_net_kopecks", "max_quote_age_seconds", "max_bar_age_seconds", "min_turnover_lots", "max_spread_bps", "slippage_bps", "commission_bps", "capital_gain_tax_bps"],
+      "properties": {
+        "mode": {"enum": ["intraday", "swing"]},
+        "horizon_sessions": {"type": "integer", "minimum": 1, "maximum": 5},
+        "lookback_samples": {"type": "integer", "minimum": 2},
+        "min_samples": {"type": "integer", "minimum": 2},
+        "min_hit_rate_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "min_net_kopecks": {"type": "integer", "minimum": 0},
+        "max_quote_age_seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+        "max_bar_age_seconds": {"type": "integer", "minimum": 1, "maximum": 604800},
+        "min_turnover_lots": {"type": "integer", "minimum": 1},
+        "max_spread_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "slippage_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "commission_bps": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "capital_gain_tax_bps": {"type": "integer", "minimum": 0, "maximum": 10000}
+      }
+    }
   }
 }

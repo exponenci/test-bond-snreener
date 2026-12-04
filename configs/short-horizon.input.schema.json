@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Point-in-time short-horizon bond research input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["as_of", "source_ref", "synthetic", "calendar", "bonds"],
+  "properties": {
+    "as_of": {"type": "string", "format": "date-time"},
+    "source_ref": {"type": "string", "minLength": 1},
+    "synthetic": {"type": "boolean"},
+    "calendar": {"$ref": "#/$defs/calendar"},
+    "bonds": {"type": "array", "items": {"$ref": "#/$defs/bond"}}
+  },
+  "$defs": {
+    "calendar": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source_ref", "published_at", "retrieved_at", "complete", "dates"],
+      "properties": {
+        "source_ref": {"type": "string", "minLength": 1},
+        "published_at": {"type": "string", "format": "date-time"},
+        "retrieved_at": {"type": "string", "format": "date-time"},
+        "complete": {"type": "boolean"},
+        "dates": {"type": "array", "minItems": 1, "maxItems": 5000, "uniqueItems": true, "items": {"type": "string", "format": "date"}}
+      }
+    },
+    "bar": {
+      "type": "object", "additionalProperties": false,
+      "required": ["start_at", "at", "market_date", "close_kopecks", "high_kopecks", "volume_lots", "source_ref", "bar_complete", "session_complete"],
+      "anyOf": [{"required": ["published_at"]}, {"required": ["retrieved_at"]}],
+      "properties": {
+        "start_at": {"type": "string", "format": "date-time"},
+        "at": {"type": "string", "format": "date-time"},
+        "published_at": {"type": "string", "format": "date-time"},
+        "retrieved_at": {"type": "string", "format": "date-time"},
+        "market_date": {"type": "string", "format": "date"},
+        "close_kopecks": {"type": "integer", "minimum": 1},
+        "high_kopecks": {"type": "integer", "minimum": 1},
+        "volume_lots": {"type": "integer", "minimum": 0},
+        "source_ref": {"type": "string", "minLength": 1},
+        "bar_complete": {"type": "boolean"},
+        "session_complete": {"type": "boolean"}
+      }
+    },
+    "bond": {
+      "type": "object", "additionalProperties": false,
+      "required": ["instrument_ref", "isin", "currency", "coupon_type", "lot_size", "qualified_only", "required_test", "trading", "buy_available", "sell_available", "terms_verified", "credit_reviewed", "history_complete", "eligibility_source_ref", "eligibility_published_at", "eligibility_retrieved_at", "eligibility_effective_at", "history_source_ref", "history_published_at", "history_retrieved_at", "price_convention", "no_cashflow_or_option_event_through_horizon", "event_coverage_through", "event_source_ref", "event_published_at", "event_retrieved_at", "ask_kopecks", "bid_kopecks", "ask_depth_lots", "bid_depth_lots", "quote_at", "quote_source_ref", "bars"],
+      "anyOf": [{"required": ["quote_published_at"]}, {"required": ["quote_retrieved_at"]}],
+      "properties": {
+        "instrument_ref": {"type": "string", "minLength": 1},
+        "isin": {"type": "string", "minLength": 1},
+        "currency": {"const": "RUB"},
+        "coupon_type": {"const": "FIXED"},
+        "lot_size": {"type": "integer", "minimum": 1},
+        "qualified_only": {"type": "boolean"},
+        "required_test": {"type": "boolean"},
+        "trading": {"type": "boolean"},
+        "buy_available": {"type": "boolean"},
+        "sell_available": {"type": "boolean"},
+        "terms_verified": {"type": "boolean"},
+        "credit_reviewed": {"type": "boolean"},
+        "history_complete": {"type": "boolean"},
+        "eligibility_source_ref": {"type": "string", "minLength": 1},
+        "eligibility_published_at": {"type": "string", "format": "date-time"},
+        "eligibility_retrieved_at": {"type": "string", "format": "date-time"},
+        "eligibility_effective_at": {"type": "string", "format": "date-time"},
+        "history_source_ref": {"type": "string", "minLength": 1},
+        "history_published_at": {"type": "string", "format": "date-time"},
+        "history_retrieved_at": {"type": "string", "format": "date-time"},
+        "price_convention": {"const": "DIRTY_KOPECKS_PER_BOND"},
+        "no_cashflow_or_option_event_through_horizon": {"type": "boolean"},
+        "event_coverage_through": {"type": "string", "format": "date"},
+        "event_source_ref": {"type": "string", "minLength": 1},
+        "event_published_at": {"type": "string", "format": "date-time"},
+        "event_retrieved_at": {"type": "string", "format": "date-time"},
+        "ask_kopecks": {"type": "integer", "minimum": 1},
+        "bid_kopecks": {"type": "integer", "minimum": 1},
+        "ask_depth_lots": {"type": "integer", "minimum": 0},
+        "bid_depth_lots": {"type": "integer", "minimum": 0},
+        "quote_at": {"type": "string", "format": "date-time"},
+        "quote_published_at": {"type": "string", "format": "date-time"},
+        "quote_retrieved_at": {"type": "string", "format": "date-time"},
+        "quote_source_ref": {"type": "string", "minLength": 1},
+        "bars": {"type": "array", "items": {"$ref": "#/$defs/bar"}}
+      }
+    }
+  }
+}

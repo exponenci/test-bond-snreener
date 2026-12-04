@@ -63,7 +63,7 @@ func (a *ReadOnlyAdapter) pinCredential(ctx context.Context) (context.Context, e
 
 func readOnlyPath(path string) bool {
 	switch path {
-	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath:
+	case accountsPath, infoPath, tariffPath, positionsPath, operationsPath, ordersPath, bondsPath, bondByPath, couponsPath, eventsPath, accruedPath, bookPath, tradingPath, candlesPath:
 		return true
 	default:
 		return false
@@ -205,6 +205,27 @@ func (a *ReadOnlyAdapter) RetryAfter() time.Duration {
 		return 0
 	}
 	return a.auth.delay()
+}
+
+// CollectMinuteCandles exposes one bounded read-only page for contract checking.
+// It does not join the owner analysis or short-horizon research source.
+func (a *ReadOnlyAdapter) CollectMinuteCandles(ctx context.Context, uid string, from, to time.Time) (MinuteCandleSnapshot, error) {
+	if a == nil || a.probe == nil {
+		return MinuteCandleSnapshot{}, ErrReadOnlyDisabled
+	}
+	s, err := a.probe.CollectMinuteCandles(ctx, uid, from, to)
+	if err != nil {
+		return MinuteCandleSnapshot{}, sanitizedReadError(err)
+	}
+	s.Mode = ReadOnlyContractMode
+	gaps := make([]string, 0, len(s.Gaps)+2)
+	for _, gap := range s.Gaps {
+		if gap != "OFFLINE_FIXTURE_NOT_LIVE_RESPONSE" {
+			gaps = append(gaps, gap)
+		}
+	}
+	s.Gaps = append(gaps, "LIVE_RESPONSE_COMPATIBILITY_UNVERIFIED", "SOURCE_RIGHTS_UNVERIFIED")
+	return s, nil
 }
 
 // ReadOnlyBundle contains sensitive in-memory account/raw snapshots. Do not
